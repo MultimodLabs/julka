@@ -37,10 +37,12 @@ pub trait AgentProcess: Send {
 }
 
 const KEPT_ERROR_LINES: usize = 20;
-const ERROR_READER_GRACE: Duration = Duration::from_millis(500);
+const READER_GRACE: Duration = Duration::from_millis(500);
+const DEFAULT_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct SystemProcessRunner {
     stop_grace: Duration,
+    write_timeout: Duration,
 }
 
 impl Default for SystemProcessRunner {
@@ -51,7 +53,17 @@ impl Default for SystemProcessRunner {
 
 impl SystemProcessRunner {
     pub fn with_stop_grace(stop_grace: Duration) -> Self {
-        Self { stop_grace }
+        Self {
+            stop_grace,
+            write_timeout: DEFAULT_WRITE_TIMEOUT,
+        }
+    }
+
+    pub fn with_write_timeout(self, write_timeout: Duration) -> Self {
+        Self {
+            write_timeout,
+            ..self
+        }
     }
 }
 
@@ -71,10 +83,11 @@ impl ProcessRunner for SystemProcessRunner {
         Ok(SystemProcess {
             child,
             stdin: Some(stdin),
-            output: Some(read_lines_from(stdout)),
+            output: read_lines_from(stdout),
             error_output,
             error_reader: Some(error_reader),
             stop_grace: self.stop_grace,
+            write_timeout: self.write_timeout,
             stopped: false,
         })
     }
@@ -183,6 +196,18 @@ fn already_gone(error: io::Error) -> io::Result<()> {
     Err(error)
 }
 
+async fn write_whole_line(stdin: &mut ChildStdin, line: &str) -> io::Result<()> {
+    stdin.write_all(format!("{line}\n").as_bytes()).await?;
+    stdin.flush().await
+}
+
+fn not_reading_input() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::TimedOut,
+        "the agent process is not reading its input",
+    )
+}
+
 fn closed_input() -> io::Error {
     io::Error::new(
         io::ErrorKind::BrokenPipe,
@@ -193,24 +218,25 @@ fn closed_input() -> io::Error {
 pub struct SystemProcess {
     child: Box<dyn ChildWrapper>,
     stdin: Option<ChildStdin>,
-    output: Option<OutputLines>,
+    output: OutputLines,
     error_output: Arc<Mutex<VecDeque<String>>>,
     error_reader: Option<JoinHandle<()>>,
     stop_grace: Duration,
+    write_timeout: Duration,
     stopped: bool,
 }
 
 impl SystemProcess {
-    fn stop_reading_output(&mut self) {
-        if let Some(output) = self.output.take() {
-            output.reader.abort();
-        }
+    async fn finish_reading_output(&mut self) {
+        let _ = timeout(READER_GRACE, &mut self.output.reader).await;
+        self.output.reader.abort();
     }
 
     async fn finish_reading_errors(&mut self) {
-        if let Some(reader) = self.error_reader.take() {
-            let _ = timeout(ERROR_READER_GRACE, reader).await;
+        if let Some(reader) = self.error_reader.as_mut() {
+            let _ = timeout(READER_GRACE, reader).await;
         }
+        self.error_reader = None;
     }
 
     async fn agent_exits_within(&mut self, grace: Duration) -> bool {
@@ -234,10 +260,7 @@ impl SystemProcess {
 
 impl AgentProcess for SystemProcess {
     async fn read_line(&mut self) -> io::Result<Option<String>> {
-        let Some(output) = self.output.as_mut() else {
-            return Ok(None);
-        };
-        let line = output.received.recv().await.transpose()?;
+        let line = self.output.received.recv().await.transpose()?;
         if line.is_none() {
             self.finish_reading_errors().await;
         }
@@ -246,8 +269,11 @@ impl AgentProcess for SystemProcess {
 
     async fn write_line(&mut self, line: &str) -> io::Result<()> {
         let stdin = self.stdin.as_mut().ok_or_else(closed_input)?;
-        stdin.write_all(format!("{line}\n").as_bytes()).await?;
-        stdin.flush().await
+        let written = timeout(self.write_timeout, write_whole_line(stdin, line)).await;
+        written.unwrap_or_else(|_| {
+            self.stdin = None;
+            Err(not_reading_input())
+        })
     }
 
     fn error_output(&self) -> Vec<String> {
@@ -270,7 +296,7 @@ impl AgentProcess for SystemProcess {
             self.agent_exits_within(half_grace).await;
         }
         self.end_process_tree().await?;
-        self.stop_reading_output();
+        self.finish_reading_output().await;
         self.stopped = true;
         self.finish_reading_errors().await;
         Ok(())
@@ -282,7 +308,7 @@ impl Drop for SystemProcess {
         if !self.stopped {
             let _ = self.child.start_kill();
         }
-        self.stop_reading_output();
+        self.output.reader.abort();
         self.error_reader.iter().for_each(JoinHandle::abort);
     }
 }
@@ -520,6 +546,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn late_error_output_survives_a_cancelled_read_at_the_end() {
+        let mut process = runner()
+            .start(&spec("sh", &["-c", "exec 1>&-; sleep 0.2; echo late >&2"]))
+            .await
+            .unwrap();
+
+        assert!(
+            timeout(Duration::from_millis(50), process.read_line())
+                .await
+                .is_err()
+        );
+        assert_eq!(process.read_line().await.unwrap(), None);
+
+        assert_eq!(process.error_output(), vec!["late".to_string()]);
+    }
+
+    #[tokio::test]
     async fn stopping_lets_the_program_finish_on_its_own() {
         let mut process = runner()
             .start(&spec("sh", &["-c", "read line; echo bye >&2"]))
@@ -716,6 +759,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_last_lines_of_a_stopped_program_can_still_be_read() {
+        let mut process = runner()
+            .start(&spec("sh", &["-c", "read line; echo last"]))
+            .await
+            .unwrap();
+
+        process.stop().await.unwrap();
+
+        assert_eq!(process.read_line().await.unwrap(), Some("last".into()));
+        assert_eq!(process.read_line().await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn writing_to_a_program_that_does_not_read_gives_up() {
+        let mut process = SystemProcessRunner::with_stop_grace(Duration::from_millis(400))
+            .with_write_timeout(Duration::from_millis(100))
+            .start(&spec("sleep", &["30"]))
+            .await
+            .unwrap();
+        let prompt = "b".repeat(1_000_000);
+
+        let refused = process.write_line(&prompt).await.unwrap_err();
+
+        assert_eq!(refused.kind(), io::ErrorKind::TimedOut);
+        assert!(process.write_line("next").await.is_err());
+    }
+
+    #[tokio::test]
     async fn stopping_twice_is_harmless() {
         let mut process = runner().start(&spec("cat", &[])).await.unwrap();
         process.stop().await.unwrap();
@@ -739,6 +810,14 @@ mod tests {
         assert_eq!(
             SystemProcessRunner::default().stop_grace,
             Duration::from_secs(3)
+        );
+    }
+
+    #[test]
+    fn the_default_runner_waits_a_while_for_programs_to_read_their_input() {
+        assert_eq!(
+            SystemProcessRunner::default().write_timeout,
+            Duration::from_secs(10)
         );
     }
 }

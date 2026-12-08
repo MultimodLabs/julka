@@ -2,6 +2,7 @@ mod command;
 mod event;
 mod launch;
 mod session;
+mod supervisor;
 
 pub use command::{AgentCommand, PermissionDecision};
 pub use event::{
@@ -9,3 +10,6 @@ pub use event::{
 };
 pub use launch::AgentLaunch;
 pub use session::{AgentSession, SessionError, SessionOutput};
+pub use supervisor::{
+    SessionChange, SessionId, SessionOrder, SessionUpdate, StartError, Supervisor, UnknownSession,
+};

@@ -51,6 +51,7 @@ pub struct AgentSession<P: Provider, A: AgentProcess> {
     process: A,
     pending_permissions: HashMap<String, Value>,
     session_id: Option<String>,
+    stopping: bool,
 }
 
 impl<P: Provider, A: AgentProcess> AgentSession<P, A> {
@@ -65,6 +66,7 @@ impl<P: Provider, A: AgentProcess> AgentSession<P, A> {
             process,
             pending_permissions: HashMap::new(),
             session_id: None,
+            stopping: false,
         })
     }
 
@@ -73,7 +75,19 @@ impl<P: Provider, A: AgentProcess> AgentSession<P, A> {
     }
 
     pub async fn next_output(&mut self) -> io::Result<Option<SessionOutput>> {
-        let Some(line) = self.process.read_line().await? else {
+        let line = self.wait_for_line().await?;
+        self.handle_line(line).await
+    }
+
+    pub(crate) async fn wait_for_line(&mut self) -> io::Result<Option<String>> {
+        self.process.read_line().await
+    }
+
+    pub(crate) async fn handle_line(
+        &mut self,
+        line: Option<String>,
+    ) -> io::Result<Option<SessionOutput>> {
+        let Some(line) = line else {
             self.pending_permissions.clear();
             return Ok(None);
         };
@@ -98,6 +112,7 @@ impl<P: Provider, A: AgentProcess> AgentSession<P, A> {
     }
 
     pub async fn stop(&mut self) -> io::Result<()> {
+        self.stopping = true;
         self.pending_permissions.clear();
         self.process.stop().await
     }
@@ -117,6 +132,9 @@ impl<P: Provider, A: AgentProcess> AgentSession<P, A> {
     }
 
     async fn keep(&mut self, event: &AgentEvent) -> io::Result<bool> {
+        if self.stopping {
+            return Ok(!awaits_an_answer(event));
+        }
         match event {
             AgentEvent::FromSubagent { event, .. } => {
                 self.track_request(event).await?;
@@ -192,6 +210,16 @@ impl<P: Provider, A: AgentProcess> AgentSession<P, A> {
     async fn send(&mut self, command: &AgentCommand) -> io::Result<()> {
         let line = self.provider.encode(command);
         self.process.write_line(&line).await
+    }
+}
+
+fn awaits_an_answer(event: &AgentEvent) -> bool {
+    match event {
+        AgentEvent::FromSubagent { event, .. } => awaits_an_answer(event),
+        AgentEvent::PermissionRequested { .. }
+        | AgentEvent::UnsupportedRequest { .. }
+        | AgentEvent::RequestCancelled { .. } => true,
+        _ => false,
     }
 }
 
@@ -499,6 +527,40 @@ mod tests {
         session.stop().await.unwrap();
 
         assert!(log.lock().unwrap().stopped);
+    }
+
+    #[tokio::test]
+    async fn requests_arriving_after_a_stop_are_dropped() {
+        let (mut session, log) = start_session(&[
+            PERMISSION_REQUEST,
+            r#"{"type":"control_request","request_id":"r2","request":{"subtype":"hook_callback"}}"#,
+            r#"{"type":"control_request","request_id":"r5","parent_tool_use_id":"task-1","request":{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"a"}}}"#,
+        ])
+        .await;
+        session.stop().await.unwrap();
+
+        for _ in 0..3 {
+            assert_eq!(
+                session.next_output().await.unwrap(),
+                Some(SessionOutput::Events(vec![]))
+            );
+        }
+        assert!(written(&log).is_empty());
+        assert!(session.allow("r1").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn the_last_answer_after_a_stop_is_still_given() {
+        let (mut session, _) = start_session(&[
+            r#"{"type":"result","subtype":"error_during_execution","is_error":true}"#,
+        ])
+        .await;
+        session.stop().await.unwrap();
+
+        assert!(matches!(
+            session.next_output().await.unwrap(),
+            Some(SessionOutput::Events(events)) if !events.is_empty()
+        ));
     }
 
     #[tokio::test]
