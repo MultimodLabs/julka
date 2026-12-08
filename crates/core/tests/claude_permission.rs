@@ -22,7 +22,7 @@ fn a_permission_request_says_which_tool_call_it_is_about() {
         Some(AgentEvent::PermissionRequested {
             request_id: "a1c265b5-56be-4f60-9d0e-65431f37bf46".into(),
             tool_call_id: Some("toolu_01JgnuzNgd7SFaFSEN7GWErr".into()),
-            tool_name: "Bash".into(),
+            tool_name: Some("Bash".into()),
             input: json!({
                 "command": "touch created.txt",
                 "description": "Create empty file created.txt in current directory"

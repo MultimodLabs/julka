@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod process;
 pub mod providers;
 
 pub fn greet(name: &str) -> String {
