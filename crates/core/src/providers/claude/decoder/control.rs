@@ -3,17 +3,17 @@ use serde_json::Value;
 use crate::agent::AgentEvent;
 use crate::providers::DecodeError;
 
-use super::json::{input_or_empty, required};
+use super::json::required;
 
 pub(super) fn control_request(message: &Value) -> Result<AgentEvent, DecodeError> {
     let request_id = required(message, "request_id", "control request")?;
     let request = &message["request"];
-    match (request["subtype"].as_str(), request["tool_name"].as_str()) {
-        (Some("can_use_tool"), Some(tool_name)) => Ok(AgentEvent::PermissionRequested {
+    match (request["subtype"].as_str(), &request["input"]) {
+        (Some("can_use_tool"), input) if !input.is_null() => Ok(AgentEvent::PermissionRequested {
             request_id,
             tool_call_id: request["tool_use_id"].as_str().map(str::to_owned),
-            tool_name: tool_name.to_owned(),
-            input: input_or_empty(&request["input"]),
+            tool_name: request["tool_name"].as_str().map(str::to_owned),
+            input: input.clone(),
             description: request["description"].as_str().map(str::to_owned),
         }),
         (kind, _) => Ok(AgentEvent::UnsupportedRequest {
@@ -46,9 +46,26 @@ mod tests {
     }
 
     #[test]
-    fn permission_request_without_tool_name_stays_answerable() {
-        let line =
-            r#"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool"}}"#;
+    fn permission_request_without_tool_name_is_still_asked() {
+        let line = r#"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","input":{"a":1}}}"#;
+
+        let events = ClaudeStreamDecoder.decode(line);
+
+        assert_eq!(
+            events,
+            Ok(vec![AgentEvent::PermissionRequested {
+                request_id: "r1".into(),
+                tool_call_id: None,
+                tool_name: None,
+                input: serde_json::json!({"a": 1}),
+                description: None,
+            }])
+        );
+    }
+
+    #[test]
+    fn permission_request_without_input_cannot_be_allowed_so_it_is_unsupported() {
+        let line = r#"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash"}}"#;
 
         let events = ClaudeStreamDecoder.decode(line);
 
@@ -62,8 +79,8 @@ mod tests {
     }
 
     #[test]
-    fn permission_request_without_description_or_input_is_decoded() {
-        let line = r#"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash"}}"#;
+    fn permission_request_without_description_is_decoded() {
+        let line = r#"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}}}"#;
 
         let events = ClaudeStreamDecoder.decode(line);
 
@@ -72,7 +89,7 @@ mod tests {
             Ok(vec![AgentEvent::PermissionRequested {
                 request_id: "r1".into(),
                 tool_call_id: None,
-                tool_name: "Bash".into(),
+                tool_name: Some("Bash".into()),
                 input: serde_json::json!({}),
                 description: None,
             }])

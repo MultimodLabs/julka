@@ -16,7 +16,7 @@ pub enum AgentEvent {
     PermissionRequested {
         request_id: String,
         tool_call_id: Option<String>,
-        tool_name: String,
+        tool_name: Option<String>,
         input: Value,
         description: Option<String>,
     },
