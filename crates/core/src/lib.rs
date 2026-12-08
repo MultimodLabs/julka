@@ -1,7 +1,6 @@
-//! Julka core: business logic (tasks, accounts, agents, worktrees).
-//! Must not depend on Tauri.
+pub mod agent;
+pub mod providers;
 
-/// Placeholder until the first real feature lands.
 pub fn greet(name: &str) -> String {
     format!("Hello, {name}! You've been greeted from julka-core!")
 }
