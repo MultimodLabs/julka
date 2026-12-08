@@ -1693,6 +1693,9 @@ dependencies = [
 [[package]]
 name = "julka-core"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "keyboard-types"
