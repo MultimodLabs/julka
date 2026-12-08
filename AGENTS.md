@@ -58,6 +58,9 @@ Monorepo (Cargo workspace + pnpm workspace):
 
 ### Code quality
 
+- No comments. Code must explain itself through clear names and small functions.
+- TDD: write a failing test first, then the minimal code to pass it, then refactor. One behaviour at a time.
+- SOLID: one responsibility per type, depend on traits (not concrete processes, files or CLIs) so each part can be tested and swapped.
 - Rust: `cargo fmt` + `cargo clippy -D warnings`. Rust version pinned in `rust-toolchain.toml`.
 - UI: ESLint + Prettier (official Svelte plugins).
 - JS packages: pnpm.
