@@ -54,13 +54,14 @@ Monorepo (Cargo workspace + pnpm workspace):
 - No mandatory human review. A PR can only be merged if CI is green and the branch is up to date with `main`.
 - Never force-push to `main` or to the other developer's branch.
 - Run a Claude code review (`/code-review`) before every commit. Each developer runs it themselves; it is not a git hook.
-- Git hooks with lefthook: format check, lint, and commitlint on the message. Run `pnpm format` / `cargo fmt --all` to fix formatting.
+- Git hooks with lefthook: format check, lint, and commitlint on the message; tests and the core coverage gate before every push. Run `pnpm format` / `cargo fmt --all` to fix formatting.
 
 ### Code quality
 
 - No comments. Code must explain itself through clear names and small functions.
 - TDD: write a failing test first, then the minimal code to pass it, then refactor. One behaviour at a time.
 - SOLID: one responsibility per type, depend on traits (not concrete processes, files or CLIs) so each part can be tested and swapped.
+- Before writing infrastructure code (processes, I/O, networking, parsing, OS specifics), look for a maintained crate that already does it. Only hand-roll it when no crate fits, and say why.
 - Rust: `cargo fmt` + `cargo clippy -D warnings`. Rust version pinned in `rust-toolchain.toml`.
 - UI: ESLint + Prettier (official Svelte plugins).
 - JS packages: pnpm.

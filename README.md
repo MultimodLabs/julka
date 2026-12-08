@@ -12,6 +12,7 @@ Desktop app that orchestrates coding agents (Claude Code, Codex, Gemini) across 
 xcode-select --install
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 brew install node pnpm
+cargo install cargo-llvm-cov
 ```
 
 **Windows**
