@@ -1,16 +1,21 @@
 use std::collections::HashMap;
 
 use agent_client_protocol::v1::schema::{
-    ContentBlock, ContentChunk, SessionUpdate, ToolCall, ToolCallContent, ToolCallStatus,
-    ToolCallUpdate,
+    ContentBlock, ContentChunk, SessionUpdate, StopReason, ToolCall, ToolCallContent,
+    ToolCallStatus, ToolCallUpdate, UsageUpdate,
 };
 use serde_json::Value;
 
-use crate::agent::AgentEvent;
+use crate::agent::{AgentEvent, FailureReason, PromptOutcome};
+use crate::providers::claude::quota;
+
+const CLAUDE_RATE_LIMIT: &str = "_claude/rateLimit";
 
 #[derive(Debug, Default)]
 pub struct UpdateTranslator {
     open_tool_calls: HashMap<String, OpenToolCall>,
+    session_cost_usd: Option<f64>,
+    billed_cost_usd: f64,
 }
 
 #[derive(Debug)]
@@ -31,12 +36,35 @@ impl UpdateTranslator {
             SessionUpdate::AgentMessageChunk(chunk) => agent_text(chunk).into_iter().collect(),
             SessionUpdate::ToolCall(call) => self.started(call),
             SessionUpdate::ToolCallUpdate(update) => self.updated(update),
+            SessionUpdate::UsageUpdate(usage) => self.used(usage),
             _ => Vec::new(),
         }
     }
 
-    pub fn end_turn(&mut self) {
+    pub fn finish_turn(&mut self, stop_reason: StopReason) -> AgentEvent {
         self.open_tool_calls.clear();
+        AgentEvent::PromptCompleted {
+            outcome: outcome_of(stop_reason),
+            cost_usd: self.bill_turn(),
+        }
+    }
+
+    fn bill_turn(&mut self) -> Option<f64> {
+        let session_cost = self.session_cost_usd.take()?;
+        let turn_cost = session_cost - self.billed_cost_usd;
+        self.billed_cost_usd = session_cost;
+        Some(turn_cost)
+    }
+
+    fn used(&mut self, usage: UsageUpdate) -> Vec<AgentEvent> {
+        if let Some(cost) = usage.cost.filter(|cost| cost.currency == "USD") {
+            self.session_cost_usd = Some(cost.amount);
+        }
+        usage
+            .meta
+            .and_then(|meta| quota(meta.get(CLAUDE_RATE_LIMIT)?))
+            .into_iter()
+            .collect()
     }
 
     fn started(&mut self, call: ToolCall) -> Vec<AgentEvent> {
@@ -94,6 +122,43 @@ impl UpdateTranslator {
         }
         events
     }
+}
+
+fn outcome_of(stop_reason: StopReason) -> PromptOutcome {
+    match stop_reason {
+        StopReason::EndTurn => PromptOutcome::Completed,
+        StopReason::Cancelled => PromptOutcome::Cancelled,
+        failure => PromptOutcome::Failed {
+            reason: failure_reason(failure),
+            message: explanation(failure).map(str::to_owned),
+        },
+    }
+}
+
+fn failure_reason(stop_reason: StopReason) -> FailureReason {
+    match stop_reason {
+        StopReason::MaxTurnRequests => FailureReason::MaxTurns,
+        other => FailureReason::Other {
+            detail: wire_name(other),
+        },
+    }
+}
+
+fn explanation(stop_reason: StopReason) -> Option<&'static str> {
+    match stop_reason {
+        StopReason::MaxTokens => Some("The answer reached the token limit."),
+        StopReason::Refusal => {
+            Some("The agent refused this prompt. It is left out of the conversation.")
+        }
+        _ => None,
+    }
+}
+
+fn wire_name(stop_reason: StopReason) -> String {
+    serde_json::to_value(stop_reason)
+        .ok()
+        .and_then(|name| name.as_str().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 fn finished(status: Option<ToolCallStatus>) -> Option<bool> {
@@ -155,6 +220,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::agent::{FailureReason, QuotaPeriod, QuotaStatus, QuotaWindow};
 
     fn update(wire: Value) -> SessionUpdate {
         serde_json::from_value(wire).unwrap()
@@ -338,7 +404,7 @@ mod tests {
         let mut translator = UpdateTranslator::default();
         translator.translate(update(STARTED()));
 
-        translator.end_turn();
+        translator.finish_turn(StopReason::EndTurn);
 
         assert_eq!(
             translator.translate(update(
@@ -472,6 +538,162 @@ mod tests {
         );
     }
 
+    fn finished_after(updates: Vec<Value>, stop_reason: StopReason) -> AgentEvent {
+        let mut translator = UpdateTranslator::default();
+        for wire in updates {
+            translator.translate(update(wire));
+        }
+        translator.finish_turn(stop_reason)
+    }
+
+    fn usage_costing(amount: f64, currency: &str) -> Value {
+        json!({"sessionUpdate": "usage_update", "used": 1, "size": 10, "cost": {"amount": amount, "currency": currency}})
+    }
+
+    fn failed(detail: &str, message: &str) -> PromptOutcome {
+        PromptOutcome::Failed {
+            reason: FailureReason::Other {
+                detail: detail.into(),
+            },
+            message: Some(message.into()),
+        }
+    }
+
+    #[test]
+    fn a_turn_that_ends_normally_is_completed_with_its_cost() {
+        assert_eq!(
+            finished_after(
+                vec![usage_costing(0.01, "USD"), usage_costing(0.02, "USD")],
+                StopReason::EndTurn
+            ),
+            AgentEvent::PromptCompleted {
+                outcome: PromptOutcome::Completed,
+                cost_usd: Some(0.02),
+            }
+        );
+    }
+
+    #[test]
+    fn a_turn_costs_what_the_session_spent_since_the_previous_turn() {
+        let mut translator = UpdateTranslator::default();
+        translator.translate(update(usage_costing(0.25, "USD")));
+        translator.finish_turn(StopReason::EndTurn);
+        translator.translate(update(usage_costing(0.75, "USD")));
+
+        assert_eq!(
+            translator.finish_turn(StopReason::EndTurn),
+            AgentEvent::PromptCompleted {
+                outcome: PromptOutcome::Completed,
+                cost_usd: Some(0.5),
+            }
+        );
+    }
+
+    #[test]
+    fn a_turn_without_cost_is_completed_without_one() {
+        assert_eq!(
+            finished_after(vec![], StopReason::EndTurn),
+            AgentEvent::PromptCompleted {
+                outcome: PromptOutcome::Completed,
+                cost_usd: None,
+            }
+        );
+    }
+
+    #[test]
+    fn a_cost_in_another_currency_is_not_counted_in_dollars() {
+        assert_eq!(
+            finished_after(vec![usage_costing(0.01, "EUR")], StopReason::EndTurn),
+            AgentEvent::PromptCompleted {
+                outcome: PromptOutcome::Completed,
+                cost_usd: None,
+            }
+        );
+    }
+
+    #[test]
+    fn a_turn_without_new_cost_after_a_paid_one_has_no_cost() {
+        let mut translator = UpdateTranslator::default();
+        translator.translate(update(usage_costing(0.01, "USD")));
+        translator.finish_turn(StopReason::EndTurn);
+
+        assert_eq!(
+            translator.finish_turn(StopReason::EndTurn),
+            AgentEvent::PromptCompleted {
+                outcome: PromptOutcome::Completed,
+                cost_usd: None,
+            }
+        );
+    }
+
+    #[test]
+    fn a_cancelled_turn_is_not_a_failure() {
+        assert_eq!(
+            finished_after(vec![usage_costing(0.01, "USD")], StopReason::Cancelled),
+            AgentEvent::PromptCompleted {
+                outcome: PromptOutcome::Cancelled,
+                cost_usd: Some(0.01),
+            }
+        );
+    }
+
+    #[test]
+    fn a_turn_stopped_by_its_request_limit_failed_on_max_turns() {
+        assert_eq!(
+            finished_after(vec![], StopReason::MaxTurnRequests),
+            AgentEvent::PromptCompleted {
+                outcome: PromptOutcome::Failed {
+                    reason: FailureReason::MaxTurns,
+                    message: None,
+                },
+                cost_usd: None,
+            }
+        );
+    }
+
+    #[test]
+    fn a_turn_cut_by_the_token_limit_failed_and_says_so() {
+        assert_eq!(
+            finished_after(vec![], StopReason::MaxTokens),
+            AgentEvent::PromptCompleted {
+                outcome: failed("max_tokens", "The answer reached the token limit."),
+                cost_usd: None,
+            }
+        );
+    }
+
+    #[test]
+    fn a_refused_turn_failed_and_says_the_prompt_was_dropped() {
+        assert_eq!(
+            finished_after(vec![], StopReason::Refusal),
+            AgentEvent::PromptCompleted {
+                outcome: failed(
+                    "refusal",
+                    "The agent refused this prompt. It is left out of the conversation."
+                ),
+                cost_usd: None,
+            }
+        );
+    }
+
+    #[test]
+    fn claude_rate_limits_give_the_quota() {
+        let usage = json!({"sessionUpdate": "usage_update", "used": 1, "size": 10, "_meta": {"_claude/rateLimit":
+            {"unifiedWindows": {"five_hour": {"utilization": 0.27, "resetsAt": 1796853000, "status": "allowed"}}}}});
+
+        assert_eq!(
+            translated(vec![usage]),
+            vec![AgentEvent::Quota {
+                windows: vec![QuotaWindow {
+                    period: QuotaPeriod::FiveHours,
+                    used_fraction: Some(0.27),
+                    resets_at_epoch_seconds: 1796853000,
+                    status: QuotaStatus::Allowed,
+                }]
+            }]
+        );
+    }
+
     #[test]
     fn updates_that_julka_does_not_show_are_ignored() {
         assert_eq!(
@@ -480,6 +702,7 @@ mod tests {
                 json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "hi"}}),
                 json!({"sessionUpdate": "session_info_update", "title": "Fix the build"}),
                 json!({"sessionUpdate": "usage_update", "used": 1, "size": 10}),
+                json!({"sessionUpdate": "usage_update", "used": 1, "size": 10, "_meta": {"_claude/model": "claude-haiku-5-5"}}),
                 json!({"sessionUpdate": "available_commands_update", "availableCommands": []}),
                 json!({"sessionUpdate": "current_mode_update", "currentModeId": "default"}),
             ]),
@@ -489,6 +712,16 @@ mod tests {
 
     const CLAUDE_WRITE_TURN: &str =
         include_str!("../../tests/fixtures/acp_claude_write_turn.jsonl");
+
+    fn captured_stop_reason() -> StopReason {
+        CLAUDE_WRITE_TURN
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .find_map(|message| {
+                serde_json::from_value(message["result"]["stopReason"].clone()).ok()
+            })
+            .unwrap()
+    }
 
     fn captured_updates() -> Vec<SessionUpdate> {
         CLAUDE_WRITE_TURN
@@ -508,10 +741,11 @@ mod tests {
     #[test]
     fn a_real_claude_turn_reads_as_a_tool_call_its_result_and_the_answer() {
         let mut translator = UpdateTranslator::default();
-        let events: Vec<AgentEvent> = captured_updates()
+        let mut events: Vec<AgentEvent> = captured_updates()
             .into_iter()
             .flat_map(|update| translator.translate(update))
             .collect();
+        events.push(translator.finish_turn(captured_stop_reason()));
         let tool_id = "toolu_01Far8SLk8kNMkuTZB7p8VmJ";
         let answer: String = events
             .iter()
@@ -521,8 +755,9 @@ mod tests {
             })
             .collect();
 
+        assert!(matches!(events[0], AgentEvent::Quota { .. }));
         assert_eq!(
-            events[..4],
+            events[1..5],
             [
                 AgentEvent::ToolCall {
                     id: tool_id.into(),
@@ -547,6 +782,13 @@ mod tests {
             ]
         );
         assert_eq!(answer, "Done. The file `/repo/proof.txt` contains `acp`.");
-        assert_eq!(events.len(), 12);
+        assert_eq!(
+            events.last(),
+            Some(&AgentEvent::PromptCompleted {
+                outcome: PromptOutcome::Completed,
+                cost_usd: Some(0.00648041),
+            })
+        );
+        assert_eq!(events.len(), 14);
     }
 }
