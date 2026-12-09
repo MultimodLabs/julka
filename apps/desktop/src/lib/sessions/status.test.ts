@@ -5,10 +5,19 @@ import { needsAttention, statusOf, toneOf, type SessionStatus } from './status.j
 const pendingPermission: Entry = {
   id: 1,
   kind: 'permission',
-  requestId: 'r1',
   toolName: 'Bash',
   input: {},
-  status: 'pending'
+  permission: { requestId: 'r1', status: 'pending' }
+};
+
+const toolAwaitingPermission: Entry = {
+  id: 2,
+  kind: 'tool',
+  toolCallId: 't1',
+  name: 'Bash',
+  input: {},
+  result: null,
+  permission: { requestId: 'r2', status: 'pending' }
 };
 
 function conversation(change: Partial<Conversation>): Conversation {
@@ -24,6 +33,11 @@ describe('session status', () => {
     [
       'a permission is pending',
       conversation({ state: 'working', entries: [pendingPermission] }),
+      'waiting'
+    ],
+    [
+      'a tool waits for a permission',
+      conversation({ state: 'working', entries: [toolAwaitingPermission] }),
       'waiting'
     ],
     ['the agent ended', conversation({ outcome: 'ended' }), 'ended'],

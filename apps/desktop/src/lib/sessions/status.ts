@@ -1,4 +1,4 @@
-import type { Conversation } from './conversation.js';
+import { permissionOf, type Conversation } from './conversation.js';
 
 export type SessionStatus = 'starting' | 'working' | 'waiting' | 'idle' | 'ended' | 'failed';
 
@@ -41,7 +41,5 @@ export function needsAttention(conversation: Conversation): boolean {
 }
 
 function hasPendingPermission(conversation: Conversation): boolean {
-  return conversation.entries.some(
-    (entry) => entry.kind === 'permission' && entry.status === 'pending'
-  );
+  return conversation.entries.some((entry) => permissionOf(entry)?.status === 'pending');
 }
