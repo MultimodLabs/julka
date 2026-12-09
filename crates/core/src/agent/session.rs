@@ -70,6 +70,18 @@ pub enum SessionChange {
     },
 }
 
+#[cfg_attr(
+    feature = "bindings",
+    derive(serde::Serialize, specta::Type),
+    serde(rename_all = "camelCase")
+)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PastSession {
+    pub id: String,
+    pub title: Option<String>,
+    pub updated_at: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnknownSession(pub SessionId);
 

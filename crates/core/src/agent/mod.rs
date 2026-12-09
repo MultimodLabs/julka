@@ -9,5 +9,5 @@ pub use event::{
 };
 pub use launch::AgentLaunch;
 pub use session::{
-    SessionChange, SessionId, SessionOrder, SessionUpdate, StartError, UnknownSession,
+    PastSession, SessionChange, SessionId, SessionOrder, SessionUpdate, StartError, UnknownSession,
 };
