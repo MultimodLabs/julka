@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use agent_client_protocol::v1::schema::{
     ContentBlock, ContentChunk, SessionUpdate, StopReason, ToolCall, ToolCallContent,
@@ -14,6 +14,7 @@ const CLAUDE_RATE_LIMIT: &str = "_claude/rateLimit";
 #[derive(Debug, Default)]
 pub struct UpdateTranslator {
     open_tool_calls: HashMap<String, OpenToolCall>,
+    finished_tool_calls: HashSet<String>,
     session_cost_usd: Option<f64>,
     billed_cost_usd: f64,
 }
@@ -22,6 +23,7 @@ pub struct UpdateTranslator {
 struct OpenToolCall {
     name: Option<String>,
     title: String,
+    announced: bool,
 }
 
 impl OpenToolCall {
@@ -43,6 +45,7 @@ impl UpdateTranslator {
 
     pub fn finish_turn(&mut self, stop_reason: StopReason) -> AgentEvent {
         self.open_tool_calls.clear();
+        self.finished_tool_calls.clear();
         AgentEvent::PromptCompleted {
             outcome: outcome_of(stop_reason),
             cost_usd: self.bill_turn(),
@@ -72,6 +75,7 @@ impl UpdateTranslator {
         let open = OpenToolCall {
             name: call.name,
             title: call.title,
+            announced: true,
         };
         let announced = AgentEvent::ToolCall {
             id: id.clone(),
@@ -80,7 +84,7 @@ impl UpdateTranslator {
         };
         match finished(Some(call.status)) {
             Some(failed) => {
-                self.open_tool_calls.remove(&id);
+                self.close(&id);
                 vec![announced, result(id, call.content, call.raw_output, failed)]
             }
             None => {
@@ -92,19 +96,22 @@ impl UpdateTranslator {
 
     fn updated(&mut self, update: ToolCallUpdate) -> Vec<AgentEvent> {
         let id = update.tool_call_id.to_string();
+        if self.finished_tool_calls.contains(&id) {
+            return Vec::new();
+        }
         let fields = update.fields;
-        let announced = self.open_tool_calls.contains_key(&id);
         let open = self
             .open_tool_calls
             .entry(id.clone())
             .or_insert(OpenToolCall {
                 name: None,
                 title: id.clone(),
+                announced: false,
             });
         open.name = fields.name.or(open.name.take());
         open.title = fields.title.unwrap_or(open.title.clone());
         let status = finished(fields.status);
-        let input = match (fields.raw_input, announced, status) {
+        let input = match (fields.raw_input, open.announced, status) {
             (None, false, Some(_)) => Some(Value::Null),
             (input, _, _) => input,
         };
@@ -116,11 +123,17 @@ impl UpdateTranslator {
             })
             .into_iter()
             .collect();
+        open.announced |= !events.is_empty();
         if let Some(failed) = status {
-            self.open_tool_calls.remove(&id);
+            self.close(&id);
             events.push(result(id, fields.content, fields.raw_output, failed));
         }
         events
+    }
+
+    fn close(&mut self, id: &str) {
+        self.open_tool_calls.remove(id);
+        self.finished_tool_calls.insert(id.to_owned());
     }
 }
 
@@ -440,18 +453,39 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_call_announced_again_as_finished_is_no_longer_open() {
+    fn a_tool_call_announced_again_as_finished_ignores_later_updates() {
         let finished = json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Write a.txt", "status": "completed"});
-        let stray =
-            json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "rawInput": {}});
+        let late = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "rawInput": {}, "rawOutput": "again"});
+
+        assert_eq!(translated(vec![STARTED(), finished, late]).len(), 3);
+    }
+
+    #[test]
+    fn a_finished_tool_call_ignores_later_updates() {
+        let done = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "rawOutput": "ok"});
+
+        assert_eq!(translated(vec![STARTED(), done.clone(), done]).len(), 2);
+    }
+
+    #[test]
+    fn a_tool_call_first_seen_without_details_is_shown_before_its_output() {
+        let progress = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t9", "status": "in_progress"});
+        let done = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t9", "status": "completed", "rawOutput": "ok"});
 
         assert_eq!(
-            translated(vec![STARTED(), finished, stray])[3],
-            AgentEvent::ToolCall {
-                id: "t1".into(),
-                name: "t1".into(),
-                input: json!({}),
-            }
+            translated(vec![progress, done]),
+            vec![
+                AgentEvent::ToolCall {
+                    id: "t9".into(),
+                    name: "t9".into(),
+                    input: Value::Null,
+                },
+                AgentEvent::ToolResult {
+                    tool_call_id: "t9".into(),
+                    output: "ok".into(),
+                    is_error: false,
+                }
+            ]
         );
     }
 
