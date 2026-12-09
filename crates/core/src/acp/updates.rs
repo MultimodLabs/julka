@@ -54,7 +54,12 @@ impl UpdateTranslator {
 
     fn bill_turn(&mut self) -> Option<f64> {
         let session_cost = self.session_cost_usd.take()?;
-        let turn_cost = session_cost - self.billed_cost_usd;
+        let since_last_turn = session_cost - self.billed_cost_usd;
+        let turn_cost = if since_last_turn < 0.0 {
+            session_cost
+        } else {
+            since_last_turn
+        };
         self.billed_cost_usd = session_cost;
         Some(turn_cost)
     }
@@ -619,6 +624,22 @@ mod tests {
             AgentEvent::PromptCompleted {
                 outcome: PromptOutcome::Completed,
                 cost_usd: Some(0.5),
+            }
+        );
+    }
+
+    #[test]
+    fn a_session_cost_that_starts_over_is_counted_from_zero() {
+        let mut translator = UpdateTranslator::default();
+        translator.translate(update(usage_costing(0.5, "USD")));
+        translator.finish_turn(StopReason::EndTurn);
+        translator.translate(update(usage_costing(0.25, "USD")));
+
+        assert_eq!(
+            translator.finish_turn(StopReason::EndTurn),
+            AgentEvent::PromptCompleted {
+                outcome: PromptOutcome::Completed,
+                cost_usd: Some(0.25),
             }
         );
     }
