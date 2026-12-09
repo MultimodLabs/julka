@@ -9,7 +9,7 @@ use crate::agent::registry::SessionRegistry;
 use crate::agent::{SessionId, SessionOrder, SessionUpdate, StartError, UnknownSession};
 use crate::process::CommandSpec;
 
-const DEFAULT_OPEN_TIMEOUT: Duration = Duration::from_secs(60);
+const DEFAULT_OPEN_TIMEOUT: Duration = Duration::from_secs(180);
 
 pub struct AcpSupervisor<L: AgentLauncher> {
     launcher: L,
