@@ -1,5 +1,8 @@
 <script lang="ts">
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import GitBranch from '@lucide/svelte/icons/git-branch';
+  import { Folding } from '#lib/workspace/folding.svelte.js';
+  import { rowTitle } from '#lib/workspace/search.js';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import X from '@lucide/svelte/icons/x';
   import SessionIcon from '#lib/components/SessionIcon.svelte';
@@ -8,6 +11,7 @@
 
   let {
     groups,
+    searching,
     loadsPast,
     pastLoaded,
     pastFailure,
@@ -20,6 +24,7 @@
     onOpenPast
   }: {
     groups: SessionGroup[];
+    searching: boolean;
     loadsPast: boolean;
     pastLoaded: boolean;
     pastFailure: string | null;
@@ -34,6 +39,8 @@
 
   const rowStyle = 'group flex items-center rounded border-l-2 border-transparent';
   const selectedRow = 'border-l-primary bg-muted';
+  const folding = new Folding();
+  const context = $derived({ searching, selectedSession, selectedPast });
 </script>
 
 {#snippet sessionRow(row: SessionRow)}
@@ -41,7 +48,7 @@
     {@const session = row.session}
     <li class={[rowStyle, session.id === selectedSession && selectedRow]}>
       <button
-        class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-2 py-1 text-left"
+        class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-2 py-0.5 text-left"
         title={session.title}
         onclick={() => onOpen(session.id)}
       >
@@ -60,10 +67,10 @@
     {@const earlier = row.past}
     <li class={[rowStyle, earlier.id === selectedPast && selectedRow]}>
       <button
-        class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-2 py-1 text-left text-muted-foreground hover:text-foreground"
+        class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-2 py-0.5 text-left text-muted-foreground hover:text-foreground"
         title={earlier.updatedAt === null
-          ? (earlier.title ?? 'Untitled session')
-          : `${earlier.title ?? 'Untitled session'} · ${new Date(earlier.updatedAt).toLocaleString()}`}
+          ? rowTitle(row)
+          : `${rowTitle(row)} · ${new Date(earlier.updatedAt).toLocaleString()}`}
         onclick={() => onOpenPast(earlier.id)}
       >
         <SessionIcon
@@ -73,7 +80,7 @@
               ? 'failed'
               : 'past'}
         />
-        <span class="truncate">{earlier.title ?? 'Untitled session'}</span>
+        <span class="truncate">{rowTitle(row)}</span>
       </button>
     </li>
   {/if}
@@ -86,23 +93,35 @@
         {@render sessionRow(row)}
       {/each}
     {:else}
-      <li
-        class="mt-1 flex min-w-0 items-center gap-1.5 px-2 py-0.5 text-[11px] text-muted-foreground"
-        title={group.head === null ? group.folder : `${group.folder} · ${group.head}`}
-      >
-        <GitBranch class="size-3 shrink-0" />
-        <span class="shrink-0 font-medium">{group.name}</span>
-        {#if group.head !== null}
-          <span class="truncate opacity-70">{group.head}</span>
-        {/if}
-      </li>
+      {@const open = folding.isUnfolded(group, context)}
       <li>
-        <ul class="ml-3 flex flex-col">
-          {#each group.rows as row (row.kind === 'open' ? `open-${row.session.id}` : `past-${row.past.id}`)}
-            {@render sessionRow(row)}
-          {/each}
-        </ul>
+        <button
+          class="flex w-full min-w-0 items-center gap-1.5 border-0 bg-transparent px-2 py-0.5 text-left text-[11px] text-muted-foreground hover:text-foreground"
+          title={group.head === null ? group.folder : `${group.folder} · ${group.head}`}
+          aria-expanded={open}
+          disabled={searching}
+          onclick={() => folding.toggle(group, context)}
+        >
+          <ChevronRight class={['size-3 shrink-0 transition-transform', open && 'rotate-90']} />
+          <GitBranch class="size-3 shrink-0" />
+          <span class="shrink-0 font-medium">{group.name}</span>
+          {#if group.head !== null}
+            <span class="truncate opacity-70">{group.head}</span>
+          {/if}
+          {#if !open}
+            <span class="ml-auto shrink-0 opacity-70">{group.rows.length}</span>
+          {/if}
+        </button>
       </li>
+      {#if open}
+        <li>
+          <ul class="ml-3 flex flex-col">
+            {#each group.rows as row (row.kind === 'open' ? `open-${row.session.id}` : `past-${row.past.id}`)}
+              {@render sessionRow(row)}
+            {/each}
+          </ul>
+        </li>
+      {/if}
     {/if}
   {/each}
   {#if loadsPast}

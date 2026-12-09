@@ -2,6 +2,7 @@
   import Folder from '@lucide/svelte/icons/folder';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Plus from '@lucide/svelte/icons/plus';
+  import Search from '@lucide/svelte/icons/search';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
@@ -10,6 +11,7 @@
 
   let {
     projects,
+    query = $bindable(''),
     current,
     projectSelected,
     sessions,
@@ -19,6 +21,7 @@
     onRemove
   }: {
     projects: Project[];
+    query?: string;
     current: string | null;
     projectSelected: boolean;
     sessions: Snippet<[string]>;
@@ -32,8 +35,18 @@
   let confirming = $state(false);
 </script>
 
-<nav class="flex w-56 shrink-0 flex-col gap-1 border-r border-border p-2 text-sm">
-  <h2 class="mx-2 mt-1 mb-1 text-[11px] text-muted-foreground uppercase">Projects</h2>
+<nav class="flex h-full flex-col gap-1 p-2 text-[13px]">
+  <label class="mx-1 mb-1 flex items-center gap-1.5 rounded border border-border px-2 py-1 text-xs">
+    <Search class="size-3 shrink-0 text-muted-foreground" />
+    <input
+      class="min-w-0 flex-1 border-0 bg-transparent p-0 outline-none"
+      type="search"
+      aria-label="Search sessions"
+      placeholder="Search sessions"
+      bind:value={query}
+    />
+  </label>
+  <h2 class="mx-2 mt-1 mb-0.5 text-[10px] text-muted-foreground uppercase">Projects</h2>
   <ul class="flex flex-1 flex-col overflow-y-auto">
     {#each projects as project (project.path)}
       <li
@@ -43,7 +56,7 @@
         ]}
       >
         <button
-          class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-2 py-1 text-left"
+          class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-2 py-0.5 text-left"
           title={project.path}
           onclick={() => onSelect(project.path)}
         >
