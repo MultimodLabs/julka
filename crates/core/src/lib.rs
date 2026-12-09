@@ -1,3 +1,4 @@
+pub mod acp;
 pub mod agent;
 pub mod process;
 pub mod projects;
