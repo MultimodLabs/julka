@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Entry } from '#lib/sessions/conversation.js';
+  import { Response } from '#lib/components/ai-elements/response/index.js';
   import PermissionCard from './PermissionCard.svelte';
 
   let {
@@ -18,7 +19,7 @@
     {#if entry.kind === 'prompt'}
       <p class="prompt">{entry.text}</p>
     {:else if entry.kind === 'text'}
-      <p class="text">{entry.text.trim()}</p>
+      <Response content={entry.text} class="text-sm" />
     {:else if entry.kind === 'tool'}
       <pre>{entry.name} {JSON.stringify(entry.input)}</pre>
     {:else if entry.kind === 'result'}
@@ -47,8 +48,8 @@
     padding: 12px;
   }
 
-  .text {
-    white-space: pre-wrap;
+  .feed > :global(*) {
+    flex-shrink: 0;
   }
 
   .prompt {

@@ -3,6 +3,8 @@
 @import 'shadcn-svelte/tailwind.css';
 @import '@fontsource-variable/inter';
 
+@source '../../node_modules/streamdown-svelte/dist/**/*.{js,svelte,ts}';
+
 @custom-variant dark (&:is(.dark *));
 
 :root {
@@ -125,5 +127,37 @@
   }
   html {
     @apply font-sans;
+  }
+}
+
+@layer base {
+  body {
+    margin: 0;
+    font-family: system-ui, sans-serif;
+    font-size: 14px;
+    color: #e6e6e6;
+    background: #1a1a1a;
+  }
+
+  pre {
+    overflow-x: auto;
+    padding: 6px 8px;
+    margin: 4px 0;
+    font-size: 12px;
+    white-space: pre-wrap;
+    background: #242424;
+    border-radius: 4px;
+  }
+
+  button {
+    padding: 4px 10px;
+    color: inherit;
+    background: #2d2d2d;
+    border: 1px solid #444;
+    border-radius: 4px;
+  }
+
+  button:disabled {
+    opacity: 0.5;
   }
 }
