@@ -19,7 +19,7 @@ export const events = {
 };
 
 /* Types */
-export type AgentEvent = { type: "session_started"; sessionId: string; model: string; models: ModelChoice[] } | { type: "state_changed"; state: AgentState } | { type: "assistant_text"; text: string } | { type: "tool_call"; id: string; name: string; input: unknown } | { type: "permission_requested"; requestId: string; toolCallId: string | null; toolName: string | null; input: unknown; description: string | null } | { type: "request_cancelled"; requestId: string } | { type: "tool_result"; toolCallId: string; output: string; isError: boolean } | { type: "quota"; windows: QuotaWindow[] } | { type: "prompt_completed"; outcome: PromptOutcome; costUsd: number | null };
+export type AgentEvent = { type: "session_started"; sessionId: string; model: string; models: ModelChoice[] } | { type: "state_changed"; state: AgentState } | { type: "assistant_text"; text: string } | { type: "tool_call"; id: string; name: string; input: unknown } | { type: "permission_requested"; requestId: string; toolCallId: string | null; toolName: string | null; input: unknown; description: string | null } | { type: "request_cancelled"; requestId: string } | { type: "tool_result"; toolCallId: string; output: string; isError: boolean } | { type: "quota"; windows: QuotaWindow[] } | { type: "model_changed"; model: string } | { type: "prompt_completed"; outcome: PromptOutcome; costUsd: number | null };
 
 export type AgentState = "working" | "waiting_for_user" | "idle";
 
@@ -54,7 +54,7 @@ export type SessionChange = { type: "agent"; event: AgentEvent } | { type: "unre
 
 export type SessionId = number;
 
-export type SessionOrder = { type: "send_prompt"; text: string } | { type: "allow"; requestId: string } | { type: "deny"; requestId: string; message: string } | { type: "stop" };
+export type SessionOrder = { type: "send_prompt"; text: string } | { type: "allow"; requestId: string } | { type: "deny"; requestId: string; message: string } | { type: "choose_model"; model: string } | { type: "stop" };
 
 export type SessionUpdate = {
 	session: SessionId,

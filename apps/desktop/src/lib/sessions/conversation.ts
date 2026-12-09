@@ -134,6 +134,7 @@ function applyEvent(conversation: Conversation, event: AgentEvent): Conversation
       return append(endTurn(conversation), outcomeNotice(event.outcome, event.costUsd));
     case 'session_started':
     case 'quota':
+    case 'model_changed':
       return conversation;
   }
 }

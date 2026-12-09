@@ -7,6 +7,7 @@ mod session;
 mod supervisor;
 mod updates;
 
+pub(crate) use handshake::chosen_model;
 pub use handshake::{OpenError, OpenedSession, SessionSetup, open};
 pub use launcher::AgentLauncher;
 pub use permissions::{Decision, answer, permission_requested};
