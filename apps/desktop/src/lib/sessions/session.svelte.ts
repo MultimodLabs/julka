@@ -1,0 +1,75 @@
+import type { Backend } from '#lib/backend/backend.js';
+import type { SessionChange, SessionId, SessionOrder } from '#lib/bindings.js';
+import {
+  applyChange,
+  emptyConversation,
+  withAnswer,
+  withPrompt,
+  withRetry
+} from './conversation.js';
+import { statusOf } from './status.js';
+
+const DENIAL_MESSAGE = 'Denied from Julka';
+
+export class Session {
+  conversation = $state.raw(emptyConversation);
+  failure = $state<string | null>(null);
+  draft = $state('');
+  readonly status = $derived(statusOf(this.conversation));
+
+  constructor(
+    readonly id: SessionId,
+    readonly workingDir: string,
+    private readonly backend: Backend
+  ) {}
+
+  apply(change: SessionChange): void {
+    this.conversation = applyChange(this.conversation, change);
+  }
+
+  async send(): Promise<void> {
+    const typed = this.draft;
+    const prompt = typed.trim();
+    if (prompt === '') return;
+    if (await this.order({ type: 'send_prompt', text: prompt })) {
+      this.conversation = withPrompt(this.conversation, prompt);
+      if (this.draft === typed) {
+        this.draft = '';
+      }
+    }
+  }
+
+  async allow(requestId: string): Promise<void> {
+    await this.answer(requestId, 'allowed', { type: 'allow', requestId });
+  }
+
+  async deny(requestId: string): Promise<void> {
+    await this.answer(requestId, 'denied', { type: 'deny', requestId, message: DENIAL_MESSAGE });
+  }
+
+  async stop(): Promise<void> {
+    await this.order({ type: 'stop' });
+  }
+
+  private async answer(
+    requestId: string,
+    status: 'allowed' | 'denied',
+    order: SessionOrder
+  ): Promise<void> {
+    this.conversation = withAnswer(this.conversation, requestId, status);
+    if (!(await this.order(order))) {
+      this.conversation = withRetry(this.conversation, requestId);
+    }
+  }
+
+  private async order(order: SessionOrder): Promise<boolean> {
+    try {
+      await this.backend.orderSession(this.id, order);
+      this.failure = null;
+      return true;
+    } catch (error) {
+      this.failure = error instanceof Error ? error.message : String(error);
+      return false;
+    }
+  }
+}

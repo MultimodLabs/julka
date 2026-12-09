@@ -21,6 +21,8 @@ pre-push:
   commands:
     rust-tests:
       run: cargo test --workspace
+    front-tests:
+      run: pnpm test
     core-coverage:
       skip:
         - run: test "$OS" = "Windows_NT"

@@ -6,7 +6,8 @@
     "dev": "pnpm --filter @julka/desktop tauri dev",
     "lint": "pnpm --filter @julka/desktop lint",
     "format": "pnpm --filter @julka/desktop format",
-    "check": "pnpm --filter @julka/desktop check"
+    "check": "pnpm --filter @julka/desktop check",
+    "test": "pnpm --filter @julka/desktop test"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",

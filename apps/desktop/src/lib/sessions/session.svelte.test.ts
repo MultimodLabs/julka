@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+import { FakeBackend } from '#lib/backend/fake-backend.js';
+import { Session } from './session.svelte.js';
+
+function setup() {
+  const backend = new FakeBackend();
+  const session = new Session(7, '/repo', backend);
+  return { backend, session };
+}
+
+describe('session', () => {
+  it('sends a prompt and shows it', async () => {
+    const { backend, session } = setup();
+    session.draft = '  hello  ';
+
+    await session.send();
+
+    expect(session.conversation.entries).toMatchObject([{ kind: 'prompt', text: 'hello' }]);
+    expect(backend.orders).toEqual([{ session: 7, order: { type: 'send_prompt', text: 'hello' } }]);
+  });
+
+  it('ignores a blank prompt', async () => {
+    const { backend, session } = setup();
+    session.draft = '   ';
+
+    await session.send();
+
+    expect(backend.orders).toEqual([]);
+    expect(session.conversation.entries).toMatchObject([]);
+  });
+
+  it('allows a pending permission', async () => {
+    const { backend, session } = setup();
+    session.apply({
+      type: 'agent',
+      event: {
+        type: 'permission_requested',
+        requestId: 'r1',
+        toolCallId: null,
+        toolName: 'Bash',
+        input: {},
+        description: null
+      }
+    });
+
+    await session.allow('r1');
+
+    expect(session.conversation.entries[0]).toMatchObject({ status: 'allowed' });
+    expect(backend.orders[0].order).toEqual({ type: 'allow', requestId: 'r1' });
+  });
+
+  it('denies a permission with a reason', async () => {
+    const { backend, session } = setup();
+
+    await session.deny('r1');
+
+    expect(backend.orders[0].order).toEqual({
+      type: 'deny',
+      requestId: 'r1',
+      message: 'Denied from Julka'
+    });
+  });
+
+  it('stops the agent', async () => {
+    const { backend, session } = setup();
+
+    await session.stop();
+
+    expect(backend.orders[0].order).toEqual({ type: 'stop' });
+  });
+
+  it('keeps the reason of an order that could not be sent', async () => {
+    const { backend, session } = setup();
+    backend.failure = 'no running session with id 7';
+
+    await session.stop();
+
+    expect(session.failure).toBe('no running session with id 7');
+  });
+
+  it('forgets an old failure once an order goes through', async () => {
+    const { backend, session } = setup();
+    backend.failure = 'busy';
+    await session.stop();
+    backend.failure = null;
+
+    await session.stop();
+
+    expect(session.failure).toBeNull();
+  });
+
+  it('clears the draft once the prompt is sent', async () => {
+    const { session } = setup();
+    session.draft = 'hello';
+
+    await session.send();
+
+    expect(session.draft).toBe('');
+  });
+
+  it('keeps what was typed while the prompt was being sent', async () => {
+    const { session } = setup();
+    session.draft = 'hello';
+
+    const sending = session.send();
+    session.draft = 'next question';
+    await sending;
+
+    expect(session.draft).toBe('next question');
+  });
+
+  it('keeps the draft when the prompt could not be sent', async () => {
+    const { backend, session } = setup();
+    session.draft = 'hello';
+    backend.failure = 'input closed';
+
+    await session.send();
+
+    expect(session.draft).toBe('hello');
+    expect(session.conversation.entries).toMatchObject([]);
+  });
+
+  it('asks again for a permission whose answer could not be sent', async () => {
+    const { backend, session } = setup();
+    session.apply({
+      type: 'agent',
+      event: {
+        type: 'permission_requested',
+        requestId: 'r1',
+        toolCallId: null,
+        toolName: 'Bash',
+        input: {},
+        description: null
+      }
+    });
+    backend.failure = 'no running session with id 7';
+
+    await session.allow('r1');
+
+    expect(session.conversation.entries[0]).toMatchObject({ status: 'pending' });
+  });
+
+  it('derives its status from what the agent reports', () => {
+    const { session } = setup();
+
+    session.apply({ type: 'agent', event: { type: 'state_changed', state: 'working' } });
+
+    expect(session.status).toBe('working');
+  });
+});

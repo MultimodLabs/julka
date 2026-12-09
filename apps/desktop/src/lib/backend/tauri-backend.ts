@@ -1,0 +1,46 @@
+import { homeDir } from '@tauri-apps/api/path';
+import { open } from '@tauri-apps/plugin-dialog';
+import { commands, events } from '#lib/bindings.js';
+import type { Backend, Folders, ProjectStore } from './backend.js';
+
+export const tauriBackend: Backend = {
+  async startSession(session, workingDir) {
+    await asError(commands.startSession(session, workingDir));
+  },
+  async orderSession(session, order) {
+    await asError(commands.orderSession(session, order));
+  },
+  onSessionUpdate(listener) {
+    return events.sessionUpdated.listen(({ payload }) => listener(payload));
+  }
+};
+
+export const tauriProjects: ProjectStore = {
+  list() {
+    return asError(commands.listProjects());
+  },
+  add(path) {
+    return asError(commands.addProject(path));
+  },
+  async remove(path) {
+    await asError(commands.removeProject(path));
+  }
+};
+
+async function asError<T>(invocation: Promise<T>): Promise<T> {
+  try {
+    return await invocation;
+  } catch (error) {
+    throw error instanceof Error ? error : new Error(String(error));
+  }
+}
+
+export const tauriFolders: Folders = {
+  async pick() {
+    const picked = await open({ directory: true });
+    return typeof picked === 'string' ? picked : null;
+  },
+  home() {
+    return homeDir();
+  }
+};

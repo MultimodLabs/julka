@@ -1,0 +1,47 @@
+use specta_typescript::Typescript;
+use tauri_specta::{Builder, collect_commands, collect_events};
+
+use crate::commands;
+use crate::events::SessionUpdated;
+
+pub const BINDINGS_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/lib/bindings.ts");
+
+pub fn builder() -> Builder<tauri::Wry> {
+    Builder::<tauri::Wry>::new()
+        .commands(collect_commands![
+            commands::start_session,
+            commands::order_session,
+            commands::list_projects,
+            commands::add_project,
+            commands::remove_project
+        ])
+        .events(collect_events![SessionUpdated])
+        .disable_serde_phases()
+}
+
+pub fn typescript() -> Typescript {
+    Typescript::default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_committed_bindings_match_the_rust_types() {
+        let fresh = std::env::temp_dir().join(format!("julka-bindings-{}.ts", std::process::id()));
+        builder().export(typescript(), &fresh).unwrap();
+        if std::env::var_os("JULKA_UPDATE_BINDINGS").is_some() {
+            std::fs::copy(&fresh, BINDINGS_PATH).unwrap();
+        }
+
+        let committed = std::fs::read_to_string(BINDINGS_PATH).unwrap();
+        let exported = std::fs::read_to_string(&fresh).unwrap();
+        std::fs::remove_file(fresh).unwrap();
+
+        assert!(
+            committed == exported,
+            "src/lib/bindings.ts is out of date: run `JULKA_UPDATE_BINDINGS=1 cargo test -p julka` or `pnpm dev`"
+        );
+    }
+}

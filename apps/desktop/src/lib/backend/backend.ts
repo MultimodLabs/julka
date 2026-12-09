@@ -1,0 +1,18 @@
+import type { Project, SessionId, SessionOrder, SessionUpdate } from '#lib/bindings.js';
+
+export interface Backend {
+  startSession(session: SessionId, workingDir: string): Promise<void>;
+  orderSession(session: SessionId, order: SessionOrder): Promise<void>;
+  onSessionUpdate(listener: (update: SessionUpdate) => void): Promise<() => void>;
+}
+
+export interface Folders {
+  pick(): Promise<string | null>;
+  home(): Promise<string>;
+}
+
+export interface ProjectStore {
+  list(): Promise<Project[]>;
+  add(path: string): Promise<Project>;
+  remove(path: string): Promise<void>;
+}
