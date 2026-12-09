@@ -2,12 +2,12 @@ use std::fmt;
 use std::path::PathBuf;
 
 use agent_client_protocol::schema::ProtocolVersion;
-use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
-    InitializeRequest, LoadSessionRequest, NewSessionRequest, SessionConfigKind,
-    SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelect, SessionConfigValueId,
-    SessionId, SetSessionConfigOptionRequest, SetSessionModeRequest,
+    InitializeRequest, SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory,
+    SessionConfigSelect, SessionConfigValueId, SessionId, SetSessionConfigOptionRequest,
+    SetSessionModeRequest,
 };
+use agent_client_protocol::v1::{ActiveSession, ConnectionTo};
 use agent_client_protocol::{Agent, Error};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,9 +18,9 @@ pub struct SessionSetup {
     pub model: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct OpenedSession {
-    pub id: String,
+    pub session: ActiveSession<'static, Agent>,
     pub model: Option<String>,
 }
 
@@ -60,7 +60,8 @@ pub async fn open(
         .block_task()
         .await?;
     let can_resume = initialized.agent_capabilities.load_session;
-    let (id, config) = start_session(agent, setup, can_resume).await?;
+    let (session, config) = start_session(agent, setup, can_resume).await?;
+    let id = session.session_id().clone();
     if let Some(mode) = &setup.mode {
         agent
             .send_request(SetSessionModeRequest::new(id.clone(), mode.clone()))
@@ -72,7 +73,7 @@ pub async fn open(
         None => config,
     };
     Ok(OpenedSession {
-        id: id.to_string(),
+        session,
         model: config
             .as_deref()
             .and_then(model_choice)
@@ -84,22 +85,24 @@ async fn start_session(
     agent: &ConnectionTo<Agent>,
     setup: &SessionSetup,
     can_resume: bool,
-) -> Result<(SessionId, SessionConfig), OpenError> {
+) -> Result<(ActiveSession<'static, Agent>, SessionConfig), OpenError> {
     match &setup.resume {
         Some(earlier) if can_resume => {
             let loaded = agent
-                .send_request(LoadSessionRequest::new(earlier.clone(), setup.cwd.clone()))
+                .load_session(earlier.clone(), &setup.cwd)
                 .block_task()
+                .start_session()
                 .await?;
-            Ok((SessionId::new(earlier.clone()), loaded.config_options))
+            Ok((loaded.session, loaded.response.config_options))
         }
         Some(_) => Err(OpenError::CannotResume),
         None => {
             let created = agent
-                .send_request(NewSessionRequest::new(setup.cwd.clone()))
+                .build_session(&setup.cwd)
                 .block_task()
+                .start_session()
                 .await?;
-            Ok((created.session_id, created.config_options))
+            Ok((created.session, created.response.config_options))
         }
     }
 }
@@ -267,10 +270,16 @@ mod tests {
         }
     }
 
+    #[derive(Debug, PartialEq)]
+    struct Opened {
+        id: String,
+        model: Option<String>,
+    }
+
     async fn open_with(
         agent: FakeAgent,
         setup: SessionSetup,
-    ) -> (Result<OpenedSession, OpenError>, Vec<String>) {
+    ) -> (Result<Opened, OpenError>, Vec<String>) {
         let (client_side, agent_side) = Channel::duplex();
         let requests = Arc::new(Mutex::new(Vec::new()));
         tokio::spawn(agent.serve(agent_side, requests.clone()));
@@ -278,7 +287,10 @@ mod tests {
         let opened = Client
             .v1()
             .connect_with(client_side, async |agent: ConnectionTo<Agent>| {
-                Ok(open(&agent, &setup).await)
+                Ok(open(&agent, &setup).await.map(|opened| Opened {
+                    id: opened.session.session_id().to_string(),
+                    model: opened.model,
+                }))
             })
             .await
             .unwrap();
@@ -293,7 +305,7 @@ mod tests {
 
         assert_eq!(
             opened.unwrap(),
-            OpenedSession {
+            Opened {
                 id: "fresh".into(),
                 model: Some("default".into()),
             }
@@ -312,7 +324,7 @@ mod tests {
 
         assert_eq!(
             opened.unwrap(),
-            OpenedSession {
+            Opened {
                 id: "earlier".into(),
                 model: Some("haiku".into()),
             }
