@@ -1,6 +1,6 @@
 import { SvelteMap } from 'svelte/reactivity';
 import type { ProjectStore } from '#lib/backend/backend.js';
-import type { Project, SessionId } from '#lib/bindings.js';
+import type { PastSession, Project, SessionId } from '#lib/bindings.js';
 import type { SessionRegistry } from '#lib/sessions/registry.svelte.js';
 import type { Session } from '#lib/sessions/session.svelte.js';
 import { shortenPath } from './paths.js';
@@ -58,13 +58,18 @@ export class Workspace {
     return id === undefined ? null : (this.registry.sessions.get(id) ?? null);
   }
 
-  async startClaude(): Promise<Session> {
+  async pastSessions(): Promise<PastSession[]> {
+    const project = this.current;
+    return project === null ? [] : this.registry.listPast(project.path);
+  }
+
+  async startClaude(resume: string | null = null): Promise<Session> {
     const project = this.current;
     if (project === null) {
       throw new Error('No project is selected');
     }
     const previous = this.sessionOf(project.path);
-    const session = await this.registry.start(project.path);
+    const session = await this.registry.start(project.path, resume);
     if (!this.projects.some((known) => known.path === project.path)) {
       await stopIfRunning(session);
       this.registry.forget(session.id);

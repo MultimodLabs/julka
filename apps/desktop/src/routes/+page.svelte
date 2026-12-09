@@ -50,8 +50,9 @@
           project={workspace.current}
           displayPath={workspace.displayPath(workspace.current.path)}
           session={workspace.sessionOf(workspace.current.path)}
-          onStart={async () => {
-            await workspace.startClaude();
+          pastSessions={() => workspace.pastSessions()}
+          onStart={async (resume: string | null) => {
+            await workspace.startClaude(resume);
           }}
         />
       {/key}

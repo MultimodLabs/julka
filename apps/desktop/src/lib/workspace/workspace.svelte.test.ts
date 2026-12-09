@@ -144,6 +144,33 @@ describe('workspace', () => {
     expect(workspace.sessionOf('/code/julka')).toBe(session);
   });
 
+  it('resumes an earlier session of the selected project', async () => {
+    const { backend, workspace } = setup();
+    await workspace.addProject('/code/julka');
+
+    await workspace.startClaude('s-old');
+
+    expect(backend.started).toEqual([{ session: 1, workingDir: '/code/julka', resume: 's-old' }]);
+  });
+
+  it('lists the past sessions of the selected project', async () => {
+    const { backend, workspace } = setup();
+    await workspace.addProject('/code/julka');
+    backend.pastSessions = [{ id: 's-old', title: 'Fix the build', updatedAt: null }];
+
+    const sessions = await workspace.pastSessions();
+
+    expect(sessions).toEqual(backend.pastSessions);
+    expect(backend.listed).toEqual(['/code/julka']);
+  });
+
+  it('has no past sessions without a selected project', async () => {
+    const { backend, workspace } = setup();
+
+    expect(await workspace.pastSessions()).toEqual([]);
+    expect(backend.listed).toEqual([]);
+  });
+
   it('keeps one session per project', async () => {
     const { workspace } = setup();
     await workspace.addProject('/code/julka');
