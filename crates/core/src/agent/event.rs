@@ -72,6 +72,7 @@ pub enum AgentEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PromptOutcome {
     Completed,
+    Cancelled,
     Failed {
         reason: FailureReason,
         message: Option<String>,

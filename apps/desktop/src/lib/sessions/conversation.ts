@@ -143,7 +143,8 @@ function outcomeNotice(outcome: PromptOutcome, costUsd: number | null): EntryCon
     return notice(`Failed: ${outcome.message ?? outcome.reason.type}`, 'error');
   }
   const cost = costUsd === null ? '' : ` ($${costUsd.toFixed(4)})`;
-  return notice(`Done${cost}`, 'info');
+  const ending = outcome.type === 'cancelled' ? 'Stopped' : 'Done';
+  return notice(`${ending}${cost}`, 'info');
 }
 
 function endNotice(errorOutput: string[]): EntryContent {

@@ -112,6 +112,18 @@ describe('conversation', () => {
     ]);
   });
 
+  it('notes a cancelled prompt as stopped', () => {
+    const cancelled = agent({
+      type: 'prompt_completed',
+      outcome: { type: 'cancelled' },
+      costUsd: 0.0123
+    });
+
+    expect(after(cancelled).entries).toMatchObject([
+      { kind: 'notice', text: 'Stopped ($0.0123)', tone: 'info' }
+    ]);
+  });
+
   it('notes a failed prompt with its message', () => {
     const failed = agent({
       type: 'prompt_completed',

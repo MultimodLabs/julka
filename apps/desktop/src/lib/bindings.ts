@@ -32,7 +32,7 @@ export type Project = {
 	name: string,
 };
 
-export type PromptOutcome = { type: "completed" } | { type: "failed"; reason: FailureReason; message: string | null };
+export type PromptOutcome = { type: "completed" } | { type: "cancelled" } | { type: "failed"; reason: FailureReason; message: string | null };
 
 export type QuotaPeriod = { type: "five_hours" } | { type: "seven_days" } | { type: "other"; detail: string };
 
