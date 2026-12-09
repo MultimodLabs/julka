@@ -229,6 +229,37 @@ mod tests {
         assert_eq!(agent.seen(), [Seen::NewSession("/repo".into())]);
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_resumed_session_opens_once_its_history_is_published() {
+        let mut bench = Bench::new();
+        let said: Vec<String> = (0..500).map(|line| format!("line {line}")).collect();
+        let agent = FakeAgent::remembering(
+            said.iter()
+                .map(|line| json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": line}}))
+                .collect(),
+        );
+        bench.launcher.prepare(agent);
+        let resumed = SessionSetup {
+            resume: Some("s-old".into()),
+            ..setup()
+        };
+
+        bench
+            .supervisor
+            .start(SESSION, &command(), resumed)
+            .await
+            .unwrap();
+
+        let published: Vec<SessionChange> = std::iter::from_fn(|| bench.updates.try_recv().ok())
+            .map(|update| update.change)
+            .collect();
+        let history: Vec<SessionChange> = said
+            .into_iter()
+            .map(|text| agent_says(AgentEvent::UserText { text }))
+            .collect();
+        assert_eq!(published[2..], history);
+    }
+
     #[tokio::test]
     async fn a_prompt_reaches_the_agent_and_its_answer_is_published() {
         let mut bench = Bench::new();

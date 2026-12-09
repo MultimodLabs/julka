@@ -11,6 +11,7 @@ use agent_client_protocol::{
     Agent, Client, DynConnectTo, Error, Raw, Responder, is_connection_terminated,
     is_incoming_transport_closed,
 };
+use futures::FutureExt;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
@@ -81,10 +82,11 @@ impl<H: AgentHandle> SessionActor<H> {
                 publisher.agent(AgentEvent::StateChanged {
                     state: AgentState::Idle,
                 });
+                let mut conversation = Conversation::new(publisher.clone(), session.model_option);
+                let mut active = session.session;
+                conversation.replay(&mut active);
                 let _ = opened.take().map(|opened| opened.send(Ok(())));
-                Conversation::new(publisher.clone(), session.model_option)
-                    .drive(&agent, session.session, &mut orders)
-                    .await
+                conversation.drive(&agent, active, &mut orders).await
             })
             .await;
         let ending = match (connection, opened.is_some()) {
@@ -238,6 +240,12 @@ impl Conversation {
                     }
                 }
             }
+        }
+    }
+
+    fn replay(&mut self, session: &mut ActiveSession<'static, Agent>) {
+        while let Some(Ok(message)) = session.read_update().now_or_never() {
+            self.receive(message);
         }
     }
 

@@ -8,11 +8,11 @@ use std::time::Duration;
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
     AgentCapabilities, CancelNotification, InitializeRequest, InitializeResponse,
-    ListSessionsRequest, ListSessionsResponse, NewSessionRequest, NewSessionResponse,
-    PermissionOption, PermissionOptionKind, PromptRequest, PromptResponse,
-    RequestPermissionOutcome, RequestPermissionRequest, SessionCapabilities, SessionConfigOption,
-    SessionConfigOptionCategory, SessionConfigSelectOption, SessionId, SessionInfo,
-    SessionListCapabilities, SessionNotification, SetSessionConfigOptionRequest,
+    ListSessionsRequest, ListSessionsResponse, LoadSessionRequest, LoadSessionResponse,
+    NewSessionRequest, NewSessionResponse, PermissionOption, PermissionOptionKind, PromptRequest,
+    PromptResponse, RequestPermissionOutcome, RequestPermissionRequest, SessionCapabilities,
+    SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOption, SessionId,
+    SessionInfo, SessionListCapabilities, SessionNotification, SetSessionConfigOptionRequest,
     SetSessionConfigOptionResponse, StopReason, ToolCallUpdate,
 };
 use agent_client_protocol::{
@@ -59,6 +59,7 @@ pub(crate) struct FakeAgent {
     offers_models: bool,
     lists_sessions: bool,
     refuses_listing: bool,
+    history: Option<Vec<Value>>,
 }
 
 pub(crate) fn tool_call(id: &str) -> Value {
@@ -122,6 +123,13 @@ impl FakeAgent {
         }
     }
 
+    pub(crate) fn remembering(history: Vec<Value>) -> Self {
+        Self {
+            history: Some(history),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn started_event(&self) -> AgentEvent {
         let (model, models) = if self.offers_models {
             let models = OFFERED_MODELS.map(|model| ModelChoice {
@@ -182,7 +190,8 @@ impl FakeAgent {
     }
 
     async fn serve(self, channel: Channel) -> Result<(), Error> {
-        let (on_new, on_prompt, on_cancel, on_model, on_list) = (
+        let (on_new, on_load, on_prompt, on_cancel, on_model, on_list) = (
+            self.clone(),
             self.clone(),
             self.clone(),
             self.clone(),
@@ -202,9 +211,9 @@ impl FakeAgent {
                         .then(SessionListCapabilities::new);
                     responder.respond(
                         InitializeResponse::new(request.protocol_version).agent_capabilities(
-                            AgentCapabilities::new().session_capabilities(
-                                SessionCapabilities::new().list(listing),
-                            ),
+                            AgentCapabilities::new()
+                                .load_session(self.history.is_some())
+                                .session_capabilities(SessionCapabilities::new().list(listing)),
                         ),
                     )
                 },
@@ -218,6 +227,20 @@ impl FakeAgent {
                     }
                     let models = on_new.offers_models.then(|| model_options("opus"));
                     responder.respond(NewSessionResponse::new("s1").config_options(models))
+                },
+                on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |request: LoadSessionRequest, responder, client| {
+                    for update in on_load.history.clone().unwrap_or_default() {
+                        client.send_notification(
+                            serde_json::from_value::<SessionNotification>(
+                                json!({"sessionId": request.session_id, "update": update}),
+                            )
+                            .unwrap(),
+                        )?;
+                    }
+                    responder.respond(LoadSessionResponse::new())
                 },
                 on_receive_request!(),
             )
