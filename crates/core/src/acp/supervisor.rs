@@ -174,6 +174,7 @@ mod tests {
                 agent_says(AgentEvent::SessionStarted {
                     session_id: "s1".into(),
                     model: String::new(),
+                    models: vec![],
                 })
             );
             assert_eq!(self.next().await, state(AgentState::Idle));

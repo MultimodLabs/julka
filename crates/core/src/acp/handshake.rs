@@ -9,6 +9,9 @@ use agent_client_protocol::v1::schema::{
 };
 use agent_client_protocol::v1::{ActiveSession, ConnectionTo};
 use agent_client_protocol::{Agent, Error};
+use serde_json::Value;
+
+use crate::agent::ModelChoice;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionSetup {
@@ -23,6 +26,7 @@ pub struct SessionSetup {
 pub struct OpenedSession {
     pub session: ActiveSession<'static, Agent>,
     pub model: Option<String>,
+    pub models: Vec<ModelChoice>,
 }
 
 #[derive(Debug)]
@@ -73,12 +77,32 @@ pub async fn open(
         Some(model) => choose_model(agent, &id, model, config).await?,
         None => config,
     };
+    let offered = config.as_deref().and_then(model_choice);
     Ok(OpenedSession {
         session,
-        model: config
-            .as_deref()
-            .and_then(model_choice)
-            .map(|(_, select)| select.current_value.to_string()),
+        model: offered.map(|(_, select)| select.current_value.to_string()),
+        models: offered
+            .map(|(_, select)| listed(&serde_json::to_value(&select.options).unwrap_or_default()))
+            .unwrap_or_default(),
+    })
+}
+
+fn listed(options: &Value) -> Vec<ModelChoice> {
+    options
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|option| match option.get("options") {
+            Some(group) => listed(group),
+            None => model_of(option).into_iter().collect(),
+        })
+        .collect()
+}
+
+fn model_of(option: &Value) -> Option<ModelChoice> {
+    Some(ModelChoice {
+        id: option["value"].as_str()?.to_owned(),
+        name: option["name"].as_str()?.to_owned(),
     })
 }
 
@@ -152,12 +176,13 @@ mod tests {
     use agent_client_protocol::v1::schema::{
         AgentCapabilities, InitializeRequest, InitializeResponse, LoadSessionRequest,
         LoadSessionResponse, NewSessionRequest, NewSessionResponse, SessionConfigOption,
-        SessionConfigOptionCategory, SessionConfigSelectOption, SetSessionConfigOptionRequest,
-        SetSessionConfigOptionResponse, SetSessionModeRequest, SetSessionModeResponse,
+        SessionConfigOptionCategory, SessionConfigSelectGroup, SessionConfigSelectOption,
+        SessionConfigSelectOptions, SetSessionConfigOptionRequest, SetSessionConfigOptionResponse,
+        SetSessionModeRequest, SetSessionModeResponse,
     };
     use agent_client_protocol::{Channel, Client, on_receive_request};
 
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::*;
 
@@ -165,19 +190,38 @@ mod tests {
     struct FakeAgent {
         can_load: bool,
         has_model_choice: bool,
+        groups_models: bool,
         refuses_modes: bool,
     }
 
     const CLAUDE_LIKE: FakeAgent = FakeAgent {
         can_load: true,
         has_model_choice: true,
+        groups_models: false,
         refuses_modes: false,
     };
 
-    fn model_options(current: &str) -> Vec<SessionConfigOption> {
-        let models: Vec<SessionConfigSelectOption> = ["default", "haiku"]
-            .map(|model| SessionConfigSelectOption::new(model, model))
-            .into();
+    fn models() -> Vec<SessionConfigSelectOption> {
+        [("default", "Default"), ("haiku", "Haiku")]
+            .map(|(id, name)| SessionConfigSelectOption::new(id, name))
+            .into()
+    }
+
+    fn offered_models() -> Vec<ModelChoice> {
+        [("default", "Default"), ("haiku", "Haiku")]
+            .map(|(id, name)| ModelChoice {
+                id: id.into(),
+                name: name.into(),
+            })
+            .into()
+    }
+
+    fn model_options(current: &str, grouped: bool) -> Vec<SessionConfigOption> {
+        let models: SessionConfigSelectOptions = if grouped {
+            vec![SessionConfigSelectGroup::new("claude", "Claude", models())].into()
+        } else {
+            models().into()
+        };
         vec![
             SessionConfigOption::select(
                 "effort",
@@ -192,7 +236,8 @@ mod tests {
 
     impl FakeAgent {
         fn config(self, current_model: &str) -> Option<Vec<SessionConfigOption>> {
-            self.has_model_choice.then(|| model_options(current_model))
+            self.has_model_choice
+                .then(|| model_options(current_model, self.groups_models))
         }
 
         fn serve(
@@ -263,8 +308,9 @@ mod tests {
                             "{} {} for {}",
                             request.config_id, chosen, request.session_id
                         ));
-                        responder
-                            .respond(SetSessionConfigOptionResponse::new(model_options(&chosen)))
+                        responder.respond(SetSessionConfigOptionResponse::new(model_options(
+                            &chosen, false,
+                        )))
                     },
                     on_receive_request!(),
                 )
@@ -325,6 +371,7 @@ mod tests {
     struct Opened {
         id: String,
         model: Option<String>,
+        models: Vec<ModelChoice>,
     }
 
     async fn open_with(
@@ -341,6 +388,7 @@ mod tests {
                 Ok(open(&agent, &setup).await.map(|opened| Opened {
                     id: opened.session.session_id().to_string(),
                     model: opened.model,
+                    models: opened.models,
                 }))
             })
             .await
@@ -359,6 +407,7 @@ mod tests {
             Opened {
                 id: "fresh".into(),
                 model: Some("default".into()),
+                models: offered_models(),
             }
         );
         assert_eq!(requests, ["initialize", "new in /repo"]);
@@ -378,6 +427,7 @@ mod tests {
             Opened {
                 id: "earlier".into(),
                 model: Some("haiku".into()),
+                models: offered_models(),
             }
         );
         assert_eq!(requests, ["initialize", "load earlier in /repo"]);
@@ -431,7 +481,21 @@ mod tests {
 
         let (opened, _) = open_with(agent, setup()).await;
 
-        assert_eq!(opened.unwrap().model, None);
+        let opened = opened.unwrap();
+        assert_eq!(opened.model, None);
+        assert_eq!(opened.models, []);
+    }
+
+    #[tokio::test]
+    async fn models_offered_in_groups_are_listed_together() {
+        let agent = FakeAgent {
+            groups_models: true,
+            ..CLAUDE_LIKE
+        };
+
+        let (opened, _) = open_with(agent, setup()).await;
+
+        assert_eq!(opened.unwrap().models, offered_models());
     }
 
     #[tokio::test]
