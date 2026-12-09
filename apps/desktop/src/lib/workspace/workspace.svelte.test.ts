@@ -427,6 +427,32 @@ describe('workspace', () => {
     expect(workspace.groupsOf('/code/julka')[0].rows).toEqual([{ kind: 'open', session }]);
   });
 
+  it('shows the past sessions of every project while searching', async () => {
+    const { workspace } = await withPast('Fix the build');
+    await workspace.addProject('/code/sylius');
+
+    expect(workspace.groupsOf('/code/julka', true)[0].rows.map((row) => row.kind)).toEqual([
+      'past'
+    ]);
+  });
+
+  it('loads once the past sessions of the projects never opened when a search starts', async () => {
+    const { backend, store, workspace } = setup();
+    store.saved = [
+      { path: '/code/julka', name: 'julka' },
+      { path: '/code/sylius', name: 'sylius' }
+    ];
+    await workspace.load();
+    workspace.select('/code/julka');
+    await settled();
+    backend.listed = [];
+
+    await workspace.loadPastForSearch();
+    await workspace.loadPastForSearch();
+
+    expect(backend.listed).toEqual(['/code/sylius']);
+  });
+
   it('hides the past sessions when they could not be loaded again', async () => {
     const { backend, workspace } = await withPast('Fix the build');
     backend.listSessions = () => Promise.reject(new Error('npx not found'));

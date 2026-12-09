@@ -172,11 +172,11 @@ export class Workspace {
     ];
   }
 
-  groupsOf(path: string): SessionGroup[] {
+  groupsOf(path: string, searching = false): SessionGroup[] {
     const known = this.worktrees.get(path) ?? [];
     const project: SessionGroup = { folder: null, ...this.describe(path, known), rows: [] };
     const groups = [project];
-    for (const row of this.visibleRows(path)) {
+    for (const row of this.visibleRows(path, searching)) {
       const folder = row.kind === 'open' ? row.session.workingDir : row.past.cwd;
       const group = samePath(folder, path)
         ? project
@@ -192,8 +192,13 @@ export class Workspace {
     return groups;
   }
 
-  private visibleRows(path: string): SessionRow[] {
-    const showsPast = path === this.selected && !this.pastFailures.has(path);
+  async loadPastForSearch(): Promise<void> {
+    const unloaded = this.projects.filter((project) => !this.pastRequests.has(project.path));
+    await Promise.all(unloaded.map((project) => this.refreshPast(project.path)));
+  }
+
+  private visibleRows(path: string, searching: boolean): SessionRow[] {
+    const showsPast = (searching || path === this.selected) && !this.pastFailures.has(path);
     return this.rowsOf(path).filter((row) => row.kind === 'open' || showsPast);
   }
 

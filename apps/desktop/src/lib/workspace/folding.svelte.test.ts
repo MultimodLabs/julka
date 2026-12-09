@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import { FakeBackend } from '#lib/backend/fake-backend.js';
+import { Session } from '#lib/sessions/session.svelte.js';
+import { Folding } from './folding.svelte.js';
+import type { SessionGroup } from './workspace.svelte.js';
+
+const past = { id: 's-1', cwd: '/shop/wt', title: 'Read the ticket', updatedAt: null };
+const session = new Session(7, '/shop/wt', new FakeBackend());
+const worktree: SessionGroup = {
+  folder: '/shop/wt',
+  name: 'wt',
+  head: 'feature',
+  rows: [
+    { kind: 'past', past },
+    { kind: 'open', session }
+  ]
+};
+const nothingSelected = { searching: false, selectedSession: null, selectedPast: null };
+
+describe('worktree folding', () => {
+  it('folds a worktree until the user unfolds it', () => {
+    const folding = new Folding();
+
+    expect(folding.isUnfolded(worktree, nothingSelected)).toBe(false);
+    folding.toggle(worktree, nothingSelected);
+    expect(folding.isUnfolded(worktree, nothingSelected)).toBe(true);
+    folding.toggle(worktree, nothingSelected);
+    expect(folding.isUnfolded(worktree, nothingSelected)).toBe(false);
+  });
+
+  it('unfolds every worktree while searching', () => {
+    expect(new Folding().isUnfolded(worktree, { ...nothingSelected, searching: true })).toBe(true);
+  });
+
+  it('unfolds the worktree holding the session in view', () => {
+    const folding = new Folding();
+
+    expect(folding.isUnfolded(worktree, { ...nothingSelected, selectedSession: 7 })).toBe(true);
+    expect(folding.isUnfolded(worktree, { ...nothingSelected, selectedPast: 's-1' })).toBe(true);
+  });
+
+  it('lets the user fold the worktree in view', () => {
+    const folding = new Folding();
+    const inView = { ...nothingSelected, selectedSession: 7 };
+
+    folding.toggle(worktree, inView);
+
+    expect(folding.isUnfolded(worktree, inView)).toBe(false);
+  });
+});

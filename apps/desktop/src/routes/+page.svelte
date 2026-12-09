@@ -5,11 +5,21 @@
   import ProjectView from '#lib/components/projects/ProjectView.svelte';
   import type { SessionId } from '#lib/bindings.js';
   import { useFolders, useWorkspace } from '#lib/context.js';
+  import * as Resizable from '#lib/components/ui/resizable/index.js';
+  import { matching } from '#lib/workspace/search.js';
 
   const workspace = useWorkspace();
   const folders = useFolders();
 
   let failure = $state<string | null>(null);
+  let query = $state('');
+  const searching = $derived(query.trim() !== '');
+
+  $effect(() => {
+    if (searching) {
+      void workspace.loadPastForSearch();
+    }
+  });
 
   async function attempt(action: () => Promise<void>) {
     failure = null;
@@ -44,81 +54,83 @@
   }
 </script>
 
-<div class="app">
-  <ProjectList
-    projects={workspace.projects}
-    current={workspace.current?.path ?? null}
-    projectSelected={workspace.currentSession === null && workspace.currentPast === null}
-    onSelect={(path: string) => workspace.select(path)}
-    onNewSession={(path: string) => {
-      workspace.select(path);
-      void startSession();
-    }}
-    onAdd={addProject}
-    onRemove={removeProject}
-  >
-    {#snippet sessions(path: string)}
-      <ProjectSessions
-        groups={workspace.groupsOf(path)}
-        loadsPast={path === workspace.current?.path}
-        pastLoaded={workspace.hasLoadedPast(path)}
-        pastFailure={workspace.pastFailureOf(path)}
-        selectedSession={workspace.currentSession?.id ?? null}
-        selectedPast={workspace.currentPast?.id ?? null}
-        onOpen={(session: SessionId) => workspace.openSession(session)}
-        onClose={closeSession}
-        resumingPast={(session: string) => workspace.isResuming(session)}
-        pastFailed={(session: string) => workspace.resumeFailureOf(session) !== null}
-        onOpenPast={(session: string) => void workspace.openPast(path, session)}
-      />
-    {/snippet}
-  </ProjectList>
-  <main>
-    {#if failure}
-      <p class="failure">{failure}</p>
-    {/if}
-    {#if workspace.current && workspace.currentPast}
-      {#key workspace.currentPast.id}
-        <ResumingView
-          past={workspace.currentPast}
-          failure={workspace.resumeFailureOf(workspace.currentPast.id)}
-          onRetry={() => {
-            if (workspace.current && workspace.currentPast) {
-              void workspace.openPast(workspace.current.path, workspace.currentPast.id);
-            }
-          }}
+<Resizable.PaneGroup direction="horizontal" autoSaveId="julka-sidebar">
+  <Resizable.Pane defaultSize={20} minSize={12} maxSize={45}>
+    <ProjectList
+      bind:query
+      projects={workspace.projects}
+      current={workspace.current?.path ?? null}
+      projectSelected={workspace.currentSession === null && workspace.currentPast === null}
+      onSelect={(path: string) => workspace.select(path)}
+      onNewSession={(path: string) => {
+        workspace.select(path);
+        void startSession();
+      }}
+      onAdd={addProject}
+      onRemove={removeProject}
+    >
+      {#snippet sessions(path: string)}
+        <ProjectSessions
+          groups={matching(workspace.groupsOf(path, searching), query)}
+          {searching}
+          loadsPast={path === workspace.current?.path}
+          pastLoaded={workspace.hasLoadedPast(path)}
+          pastFailure={workspace.pastFailureOf(path)}
+          selectedSession={workspace.currentSession?.id ?? null}
+          selectedPast={workspace.currentPast?.id ?? null}
+          onOpen={(session: SessionId) => workspace.openSession(session)}
+          onClose={closeSession}
+          resumingPast={(session: string) => workspace.isResuming(session)}
+          pastFailed={(session: string) => workspace.resumeFailureOf(session) !== null}
+          onOpenPast={(session: string) => void workspace.openPast(path, session)}
         />
-      {/key}
-    {:else if workspace.current}
-      {#key workspace.currentSession?.id ?? workspace.current.path}
-        <ProjectView
-          project={workspace.current}
-          displayPath={workspace.displayPath(workspace.current.path)}
-          session={workspace.currentSession}
-          onStart={async () => {
-            await workspace.startClaude();
-          }}
-          onRestart={(session: SessionId) =>
-            attempt(async () => {
-              await workspace.restart(session);
-            })}
-        />
-      {/key}
-    {:else}
-      <p class="empty">Add a project to start.</p>
-    {/if}
-  </main>
-</div>
+      {/snippet}
+    </ProjectList>
+  </Resizable.Pane>
+  <Resizable.Handle />
+  <Resizable.Pane defaultSize={80}>
+    <main>
+      {#if failure}
+        <p class="failure">{failure}</p>
+      {/if}
+      {#if workspace.current && workspace.currentPast}
+        {#key workspace.currentPast.id}
+          <ResumingView
+            past={workspace.currentPast}
+            failure={workspace.resumeFailureOf(workspace.currentPast.id)}
+            onRetry={() => {
+              if (workspace.current && workspace.currentPast) {
+                void workspace.openPast(workspace.current.path, workspace.currentPast.id);
+              }
+            }}
+          />
+        {/key}
+      {:else if workspace.current}
+        {#key workspace.currentSession?.id ?? workspace.current.path}
+          <ProjectView
+            project={workspace.current}
+            displayPath={workspace.displayPath(workspace.current.path)}
+            session={workspace.currentSession}
+            onStart={async () => {
+              await workspace.startClaude();
+            }}
+            onRestart={(session: SessionId) =>
+              attempt(async () => {
+                await workspace.restart(session);
+              })}
+          />
+        {/key}
+      {:else}
+        <p class="empty">Add a project to start.</p>
+      {/if}
+    </main>
+  </Resizable.Pane>
+</Resizable.PaneGroup>
 
 <style>
-  .app {
-    display: flex;
-    height: 100vh;
-  }
-
   main {
     display: flex;
-    flex: 1;
+    height: 100%;
     flex-direction: column;
     min-width: 0;
   }
