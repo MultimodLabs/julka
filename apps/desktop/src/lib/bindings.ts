@@ -23,7 +23,7 @@ export type AgentEvent = { type: "session_started"; sessionId: string; model: st
 
 export type AgentState = "working" | "waiting_for_user" | "idle";
 
-export type DecodeError = { type: "invalid_json"; reason: string; lineStart: string } | { type: "missing_field"; element: string; field: string };
+export type DecodeError = { type: "invalid_json"; reason: string; lineStart: string };
 
 export type FailureReason = { type: "max_turns" } | { type: "execution" } | { type: "api" } | { type: "other"; detail: string };
 
