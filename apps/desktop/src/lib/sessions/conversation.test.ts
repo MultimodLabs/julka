@@ -79,6 +79,36 @@ describe('conversation', () => {
     ]);
   });
 
+  it('joins what the user said in pieces in an earlier turn', () => {
+    const replayed = after(
+      agent({ type: 'user_text', text: 'Fix ' }),
+      agent({ type: 'user_text', text: 'the build' })
+    );
+
+    expect(replayed.entries).toMatchObject([{ kind: 'prompt', text: 'Fix the build' }]);
+  });
+
+  it('keeps a prompt the user sends apart from the one before', () => {
+    const asked = withPrompt(after(agent({ type: 'user_text', text: 'Fix the build' })), 'Again');
+
+    expect(asked.entries).toMatchObject([
+      { kind: 'prompt', text: 'Fix the build' },
+      { kind: 'prompt', text: 'Again' }
+    ]);
+  });
+
+  it('shows what the user said in an earlier turn', () => {
+    const replayed = after(
+      agent({ type: 'user_text', text: 'Fix the build' }),
+      agent({ type: 'assistant_text', text: 'Done.' })
+    );
+
+    expect(replayed.entries).toMatchObject([
+      { kind: 'prompt', text: 'Fix the build' },
+      { kind: 'text', text: 'Done.' }
+    ]);
+  });
+
   it('joins what the agent says in pieces', () => {
     const conversation = after(
       agent({ type: 'assistant_text', text: 'Do' }),

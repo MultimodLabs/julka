@@ -35,11 +35,24 @@ impl OpenToolCall {
 impl UpdateTranslator {
     pub fn translate(&mut self, update: SessionUpdate) -> Vec<AgentEvent> {
         match update {
-            SessionUpdate::AgentMessageChunk(chunk) => agent_text(chunk).into_iter().collect(),
+            SessionUpdate::AgentMessageChunk(chunk) => text_of(chunk)
+                .map(|text| AgentEvent::AssistantText { text })
+                .into_iter()
+                .collect(),
+            SessionUpdate::UserMessageChunk(chunk) => text_of(chunk)
+                .map(|text| AgentEvent::UserText { text })
+                .into_iter()
+                .collect(),
             SessionUpdate::ToolCall(call) => self.started(call),
             SessionUpdate::ToolCallUpdate(update) => self.updated(update),
             SessionUpdate::UsageUpdate(usage) => self.used(usage),
             _ => Vec::new(),
+        }
+    }
+
+    pub fn start_turn(&mut self) {
+        if let Some(earlier) = self.session_cost_usd.take() {
+            self.billed_cost_usd = earlier;
         }
     }
 
@@ -210,9 +223,9 @@ fn result(
     }
 }
 
-fn agent_text(chunk: ContentChunk) -> Option<AgentEvent> {
+fn text_of(chunk: ContentChunk) -> Option<String> {
     match chunk.content {
-        ContentBlock::Text(text) => Some(AgentEvent::AssistantText { text: text.text }),
+        ContentBlock::Text(text) => Some(text.text),
         _ => None,
     }
 }
@@ -281,6 +294,28 @@ mod tests {
             vec![AgentEvent::AssistantText {
                 text: "Done.".into()
             }]
+        );
+    }
+
+    #[test]
+    fn what_the_user_said_in_an_earlier_turn_is_shown() {
+        assert_eq!(
+            translated(vec![
+                json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "Fix the build"}})
+            ]),
+            vec![AgentEvent::UserText {
+                text: "Fix the build".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn content_from_the_user_that_is_not_text_is_ignored() {
+        assert_eq!(
+            translated(vec![
+                json!({"sessionUpdate": "user_message_chunk", "content": {"type": "image", "data": "", "mimeType": "image/png"}})
+            ]),
+            vec![]
         );
     }
 
@@ -688,6 +723,22 @@ mod tests {
     }
 
     #[test]
+    fn the_cost_of_earlier_turns_is_not_billed_to_the_next_one() {
+        let mut translator = UpdateTranslator::default();
+        translator.translate(update(usage_costing(0.75, "USD")));
+        translator.start_turn();
+        translator.translate(update(usage_costing(1.0, "USD")));
+
+        assert_eq!(
+            translator.finish_turn(StopReason::EndTurn),
+            AgentEvent::PromptCompleted {
+                outcome: PromptOutcome::Completed,
+                cost_usd: Some(0.25),
+            }
+        );
+    }
+
+    #[test]
     fn a_turn_without_cost_is_completed_without_one() {
         assert_eq!(
             finished_after(vec![], StopReason::EndTurn),
@@ -797,7 +848,6 @@ mod tests {
         assert_eq!(
             translated(vec![
                 json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "hmm"}}),
-                json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "hi"}}),
                 json!({"sessionUpdate": "session_info_update", "title": "Fix the build"}),
                 json!({"sessionUpdate": "usage_update", "used": 1, "size": 10}),
                 json!({"sessionUpdate": "usage_update", "used": 1, "size": 10, "_meta": {"_claude/model": "claude-haiku-5-5"}}),
