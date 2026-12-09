@@ -1,7 +1,6 @@
 mod control;
 mod conversation;
 mod json;
-mod quota;
 mod result;
 mod system;
 
@@ -10,9 +9,9 @@ use serde_json::Value;
 use crate::agent::AgentEvent;
 use crate::providers::DecodeError;
 
+use super::quota::quota;
 use control::{control_cancel_request, control_request};
 use conversation::{assistant_events, tool_results};
-use quota::quota;
 use result::prompt_completed;
 use system::system_event;
 
@@ -38,7 +37,7 @@ fn events_of(message: &Value) -> Result<Vec<AgentEvent>, DecodeError> {
         Some("system") => Ok(system_event(message)?.into_iter().collect()),
         Some("assistant") => assistant_events(message),
         Some("user") => tool_results(message),
-        Some("rate_limit_event") => Ok(quota(&message["rate_limit_info"])),
+        Some("rate_limit_event") => Ok(quota(&message["rate_limit_info"]).into_iter().collect()),
         Some("result") => Ok(vec![prompt_completed(message)?]),
         Some("control_request") => Ok(vec![control_request(message)?]),
         Some("control_cancel_request") => Ok(vec![control_cancel_request(message)?]),
@@ -89,6 +88,23 @@ mod tests {
             ClaudeStreamDecoder.decode("not json"),
             Err(DecodeError::InvalidJson { .. })
         ));
+    }
+
+    #[test]
+    fn rate_limit_event_gives_the_quota() {
+        let line = r#"{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.5,"resetsAt":1796729400,"status":"allowed"}}}}"#;
+
+        assert!(matches!(
+            ClaudeStreamDecoder.decode(line).as_deref(),
+            Ok([AgentEvent::Quota { .. }])
+        ));
+    }
+
+    #[test]
+    fn rate_limit_event_without_a_usable_limit_gives_nothing() {
+        let line = r#"{"type":"rate_limit_event","rate_limit_info":{}}"#;
+
+        assert_eq!(ClaudeStreamDecoder.decode(line), Ok(vec![]));
     }
 
     #[test]
