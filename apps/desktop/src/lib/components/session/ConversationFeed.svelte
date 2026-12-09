@@ -4,6 +4,7 @@
   import { StickToBottom } from 'stick-to-bottom-svelte';
   import { Response } from '#lib/components/ai-elements/response/index.js';
   import PermissionCard from './PermissionCard.svelte';
+  import ToolCall from './ToolCall.svelte';
 
   let {
     entries,
@@ -31,9 +32,7 @@
       {:else if entry.kind === 'text'}
         <Response content={entry.text} class="text-sm" />
       {:else if entry.kind === 'tool'}
-        <pre>{entry.name} {JSON.stringify(entry.input)}</pre>
-      {:else if entry.kind === 'result'}
-        <pre class={['result', { error: entry.isError }]}>{entry.output}</pre>
+        <ToolCall name={entry.name} input={entry.input} result={entry.result} />
       {:else if entry.kind === 'permission'}
         <PermissionCard
           toolName={entry.toolName}
@@ -88,11 +87,6 @@
 
   .prompt {
     color: #7fb4ff;
-  }
-
-  .result {
-    max-height: 160px;
-    color: #aaa;
   }
 
   .notice {

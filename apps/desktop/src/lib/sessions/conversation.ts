@@ -11,8 +11,7 @@ export type PermissionStatus = 'pending' | 'allowed' | 'denied' | 'cancelled';
 type EntryContent =
   | { kind: 'prompt'; text: string }
   | { kind: 'text'; text: string }
-  | { kind: 'tool'; toolCallId: string; name: string; input: unknown }
-  | { kind: 'result'; toolCallId: string; output: string; isError: boolean }
+  | { kind: 'tool'; toolCallId: string; name: string; input: unknown; result: ToolResult | null }
   | {
       kind: 'permission';
       requestId: string;
@@ -21,6 +20,10 @@ type EntryContent =
       status: PermissionStatus;
     }
   | { kind: 'notice'; text: string; tone: 'info' | 'error' };
+
+export type ToolResult = { output: string; isError: boolean };
+
+type ToolEntry = Extract<EntryContent, { kind: 'tool' }>;
 
 export type Entry = EntryContent & { id: number };
 
@@ -93,19 +96,21 @@ function applyEvent(conversation: Conversation, event: AgentEvent): Conversation
     case 'assistant_text':
       return withText(conversation, event.text);
     case 'tool_call':
-      return withToolCall(conversation, {
+      return withToolCall(conversation, event.id, (known) => ({
         kind: 'tool',
         toolCallId: event.id,
         name: event.name,
-        input: event.input
-      });
+        input: event.input,
+        result: known?.result ?? null
+      }));
     case 'tool_result':
-      return append(conversation, {
-        kind: 'result',
+      return withToolCall(conversation, event.toolCallId, (known) => ({
+        kind: 'tool',
         toolCallId: event.toolCallId,
-        output: event.output,
-        isError: event.isError
-      });
+        name: known?.name ?? event.toolCallId,
+        input: known?.input ?? null,
+        result: { output: event.output, isError: event.isError }
+      }));
     case 'permission_requested':
       return append(conversation, {
         kind: 'permission',
@@ -121,10 +126,7 @@ function applyEvent(conversation: Conversation, event: AgentEvent): Conversation
         (entry) => entry.requestId === event.requestId
       );
     case 'prompt_completed':
-      return append(
-        settlePermissions(conversation, 'cancelled', () => true),
-        outcomeNotice(event.outcome, event.costUsd)
-      );
+      return append(endTurn(conversation), outcomeNotice(event.outcome, event.costUsd));
     case 'session_started':
     case 'quota':
       return conversation;
@@ -151,8 +153,17 @@ function close(
   outcome: 'ended' | 'crashed',
   last: EntryContent
 ): Conversation {
+  return { ...append(endTurn(conversation), last), state: null, outcome };
+}
+
+const STOPPED: ToolResult = { output: 'Stopped before it finished', isError: true };
+
+function endTurn(conversation: Conversation): Conversation {
   const settled = settlePermissions(conversation, 'cancelled', () => true);
-  return { ...append(settled, last), state: null, outcome };
+  const entries = settled.entries.map((entry) =>
+    entry.kind === 'tool' && entry.result === null ? { ...entry, result: STOPPED } : entry
+  );
+  return { ...settled, entries };
 }
 
 function settlePermissions(
@@ -179,18 +190,17 @@ function withText(conversation: Conversation, text: string): Conversation {
 
 function withToolCall(
   conversation: Conversation,
-  call: Extract<EntryContent, { kind: 'tool' }>
+  toolCallId: string,
+  next: (known: ToolEntry | undefined) => ToolEntry
 ): Conversation {
-  const known = conversation.entries.some(
-    (entry) => entry.kind === 'tool' && entry.toolCallId === call.toolCallId
+  const known = conversation.entries.find(
+    (entry): entry is Entry & ToolEntry => entry.kind === 'tool' && entry.toolCallId === toolCallId
   );
-  if (!known) {
-    return append(conversation, call);
+  if (known === undefined) {
+    return append(conversation, next(undefined));
   }
   const entries = conversation.entries.map((entry) =>
-    entry.kind === 'tool' && entry.toolCallId === call.toolCallId
-      ? { ...call, id: entry.id }
-      : entry
+    entry === known ? { ...next(known), id: known.id } : entry
   );
   return { ...conversation, entries, joinsText: false };
 }

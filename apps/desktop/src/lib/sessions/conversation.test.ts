@@ -124,15 +124,73 @@ describe('conversation', () => {
     ]);
   });
 
-  it('shows the tools the agent calls and their results', () => {
+  it('shows a tool still running without a result', () => {
+    const conversation = after(
+      agent({ type: 'tool_call', id: 't1', name: 'Read', input: { file: 'a' } })
+    );
+
+    expect(conversation.entries).toEqual([
+      { id: 1, kind: 'tool', toolCallId: 't1', name: 'Read', input: { file: 'a' }, result: null }
+    ]);
+  });
+
+  it('shows the result of a tool on the tool itself', () => {
     const conversation = after(
       agent({ type: 'tool_call', id: 't1', name: 'Read', input: { file: 'a' } }),
+      agent({ type: 'assistant_text', text: 'Reading.' }),
       agent({ type: 'tool_result', toolCallId: 't1', output: 'hello', isError: true })
     );
 
     expect(conversation.entries).toMatchObject([
-      { kind: 'tool', toolCallId: 't1', name: 'Read', input: { file: 'a' } },
-      { kind: 'result', toolCallId: 't1', output: 'hello', isError: true }
+      { kind: 'tool', toolCallId: 't1', result: { output: 'hello', isError: true } },
+      { kind: 'text', text: 'Reading.' }
+    ]);
+  });
+
+  it('keeps the result of a tool whose input arrives late', () => {
+    const conversation = after(
+      agent({ type: 'tool_call', id: 't1', name: 'Write', input: {} }),
+      agent({ type: 'tool_result', toolCallId: 't1', output: 'done', isError: false }),
+      agent({ type: 'tool_call', id: 't1', name: 'Write', input: { file: 'a' } })
+    );
+
+    expect(conversation.entries).toMatchObject([
+      { kind: 'tool', input: { file: 'a' }, result: { output: 'done', isError: false } }
+    ]);
+  });
+
+  it('marks the tools left running when the turn ends as stopped', () => {
+    const stopped = { output: 'Stopped before it finished', isError: true };
+    const running = agent({ type: 'tool_call', id: 't1', name: 'Bash', input: {} });
+
+    expect(
+      after(
+        running,
+        agent({ type: 'prompt_completed', outcome: { type: 'cancelled' }, costUsd: null })
+      ).entries[0]
+    ).toMatchObject({ result: stopped });
+    expect(after(running, { type: 'ended', errorOutput: [] }).entries[0]).toMatchObject({
+      result: stopped
+    });
+  });
+
+  it('keeps the result of the tools that finished when the turn ends', () => {
+    const conversation = after(
+      agent({ type: 'tool_call', id: 't1', name: 'Bash', input: {} }),
+      agent({ type: 'tool_result', toolCallId: 't1', output: 'ok', isError: false }),
+      agent({ type: 'prompt_completed', outcome: { type: 'completed' }, costUsd: null })
+    );
+
+    expect(conversation.entries[0]).toMatchObject({ result: { output: 'ok', isError: false } });
+  });
+
+  it('shows the result of a tool it never saw starting', () => {
+    const conversation = after(
+      agent({ type: 'tool_result', toolCallId: 't9', output: 'done', isError: false })
+    );
+
+    expect(conversation.entries).toMatchObject([
+      { kind: 'tool', toolCallId: 't9', name: 't9', input: null, result: { output: 'done' } }
     ]);
   });
 
