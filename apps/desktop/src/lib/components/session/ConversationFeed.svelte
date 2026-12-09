@@ -18,7 +18,7 @@
     {#if entry.kind === 'prompt'}
       <p class="prompt">{entry.text}</p>
     {:else if entry.kind === 'text'}
-      <p>{entry.text}</p>
+      <p class="text">{entry.text.trim()}</p>
     {:else if entry.kind === 'tool'}
       <pre>{entry.name} {JSON.stringify(entry.input)}</pre>
     {:else if entry.kind === 'result'}
@@ -39,9 +39,16 @@
 
 <style>
   .feed {
+    display: flex;
     flex: 1;
+    flex-direction: column;
+    gap: 10px;
     overflow-y: auto;
     padding: 12px;
+  }
+
+  .text {
+    white-space: pre-wrap;
   }
 
   .prompt {
