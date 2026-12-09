@@ -25,11 +25,13 @@
   } = $props();
 
   const asking = $derived(permission?.status === 'pending' ? permission : null);
+  let open = $derived(asking !== null);
 
   const summary = $derived(toolSummary(input));
 </script>
 
 <Collapsible.Root
+  bind:open
   class={['group rounded text-xs', asking && 'border border-amber-400/60 bg-amber-400/5 py-1 pr-1']}
 >
   <Collapsible.Trigger
