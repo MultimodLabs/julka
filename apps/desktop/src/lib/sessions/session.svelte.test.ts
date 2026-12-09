@@ -43,6 +43,16 @@ describe('session', () => {
     expect(session.conversation.entries).toMatchObject([]);
   });
 
+  it('asks the agent to switch model', async () => {
+    const { backend, session } = setup();
+
+    await session.chooseModel('haiku');
+
+    expect(backend.orders).toEqual([
+      { session: 7, order: { type: 'choose_model', model: 'haiku' } }
+    ]);
+  });
+
   it('allows a pending permission', async () => {
     const { backend, session } = setup();
     session.apply({

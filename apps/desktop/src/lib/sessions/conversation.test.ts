@@ -28,6 +28,28 @@ const permission: SessionChange = agent({
 });
 
 describe('conversation', () => {
+  it('knows the model of the session and the ones it can switch to', () => {
+    const models = [
+      { id: 'opus', name: 'Opus' },
+      { id: 'haiku', name: 'Haiku' }
+    ];
+
+    const started = after(
+      agent({ type: 'session_started', sessionId: 's', model: 'opus', models })
+    );
+
+    expect(started).toMatchObject({ model: 'opus', models, entries: [] });
+  });
+
+  it('follows the model the agent switched to', () => {
+    const switched = after(
+      agent({ type: 'session_started', sessionId: 's', model: 'opus', models: [] }),
+      agent({ type: 'model_changed', model: 'haiku' })
+    );
+
+    expect(switched.model).toBe('haiku');
+  });
+
   it('starts empty and running', () => {
     expect(emptyConversation).toMatchObject({ entries: [], state: null, outcome: 'running' });
   });
@@ -339,11 +361,7 @@ describe('conversation', () => {
   });
 
   it('ignores the events it does not show', () => {
-    const ignored = after(
-      agent({ type: 'session_started', sessionId: 's', model: 'haiku', models: [] }),
-      agent({ type: 'quota', windows: [] }),
-      agent({ type: 'model_changed', model: 'haiku' })
-    );
+    const ignored = after(agent({ type: 'quota', windows: [] }));
 
     expect(ignored).toEqual(emptyConversation);
   });

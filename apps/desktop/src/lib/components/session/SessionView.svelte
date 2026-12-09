@@ -28,6 +28,9 @@
     status={session.status}
     {running}
     {starting}
+    model={session.conversation.model}
+    models={session.conversation.models}
+    onChooseModel={(model: string) => session.chooseModel(model)}
     onStop={() => session.stop()}
     {onRestart}
   />
