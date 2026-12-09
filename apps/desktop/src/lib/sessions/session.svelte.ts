@@ -16,6 +16,7 @@ export class Session {
   conversation = $state.raw(emptyConversation);
   failure = $state<string | null>(null);
   draft = $state('');
+  private acted = $state(false);
   readonly status = $derived(statusOf(this.conversation));
 
   constructor(
@@ -31,6 +32,10 @@ export class Session {
 
   get agentSessionId(): string | null {
     return this.conversation.agentSessionId ?? this.resumed?.id ?? null;
+  }
+
+  get touched(): boolean {
+    return this.acted || this.draft.trim() !== '';
   }
 
   runs(agentSessionId: string): boolean {
@@ -52,6 +57,7 @@ export class Session {
     const typed = this.draft;
     const prompt = typed.trim();
     if (prompt === '') return;
+    this.acted = true;
     const promptId = this.conversation.nextEntryId;
     this.conversation = withPrompt(this.conversation, prompt);
     if (!(await this.order({ type: 'send_prompt', text: prompt }))) {
@@ -72,6 +78,7 @@ export class Session {
   }
 
   async chooseModel(model: string): Promise<void> {
+    this.acted = true;
     await this.order({ type: 'choose_model', model });
   }
 
@@ -84,6 +91,7 @@ export class Session {
     status: 'allowed' | 'denied',
     order: SessionOrder
   ): Promise<void> {
+    this.acted = true;
     this.conversation = withAnswer(this.conversation, requestId, status);
     if (!(await this.order(order))) {
       this.conversation = withRetry(this.conversation, requestId);

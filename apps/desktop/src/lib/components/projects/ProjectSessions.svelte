@@ -11,9 +11,11 @@
     pastFailure,
     selectedSession,
     selectedPast,
+    resumingPast,
+    pastFailed,
     onOpen,
     onClose,
-    onPreview
+    onOpenPast
   }: {
     sessions: Session[];
     loadsPast: boolean;
@@ -21,9 +23,11 @@
     pastFailure: string | null;
     selectedSession: SessionId | null;
     selectedPast: string | null;
+    resumingPast: (session: string) => boolean;
+    pastFailed: (session: string) => boolean;
     onOpen: (session: SessionId) => void;
     onClose: (session: SessionId) => void;
-    onPreview: (session: string) => void;
+    onOpenPast: (session: string) => void;
   } = $props();
 
   const row = 'group flex items-center rounded border-l-2 border-transparent';
@@ -42,7 +46,7 @@
         <span class="truncate">{session.title}</span>
       </button>
       <button
-        class="invisible border-0 bg-transparent p-1 text-muted-foreground group-focus-within:visible group-hover:visible"
+        class="invisible border-0 bg-transparent p-1 text-muted-foreground group-hover:visible group-has-[:focus-visible]:visible"
         title="Close this session"
         onclick={() => onClose(session.id)}
       >
@@ -63,9 +67,15 @@
             title={earlier.updatedAt === null
               ? (earlier.title ?? 'Untitled session')
               : `${earlier.title ?? 'Untitled session'} · ${new Date(earlier.updatedAt).toLocaleString()}`}
-            onclick={() => onPreview(earlier.id)}
+            onclick={() => onOpenPast(earlier.id)}
           >
-            <SessionIcon status="past" />
+            <SessionIcon
+              status={resumingPast(earlier.id)
+                ? 'starting'
+                : pastFailed(earlier.id)
+                  ? 'failed'
+                  : 'past'}
+            />
             <span class="truncate">{earlier.title ?? 'Untitled session'}</span>
           </button>
         </li>

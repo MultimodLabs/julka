@@ -17,6 +17,8 @@ export class Workspace {
   private readonly resuming = new SvelteMap<string, Promise<Session>>();
   private readonly removing = new SvelteSet<string>();
   private readonly closing = new SvelteSet<SessionId>();
+  private readonly resumeFailures = new SvelteMap<string, string>();
+  private readonly onlyLookedAt = new SvelteSet<SessionId>();
   private readonly pastRequests = new SvelteMap<string, number>();
   readonly current = $derived(
     this.projects.find((project) => project.path === this.selected) ?? null
@@ -35,7 +37,7 @@ export class Workspace {
 
   get currentPast(): PastSession | null {
     if (this.previewed === null || this.selected === null) return null;
-    return this.pastSessionsOf(this.selected)?.find((past) => past.id === this.previewed) ?? null;
+    return this.pastSession(this.selected, this.previewed);
   }
 
   async load(): Promise<void> {
@@ -82,6 +84,7 @@ export class Workspace {
   }
 
   select(path: string): void {
+    this.leave(null);
     this.selected = path;
     this.selectedSession = null;
     this.previewed = null;
@@ -94,16 +97,38 @@ export class Workspace {
       if (path !== this.selected) {
         void this.refreshPast(path);
       }
+      this.leave(id);
       this.selected = path;
       this.selectedSession = id;
       this.previewed = null;
     }
   }
 
-  previewPast(path: string, id: string): void {
+  isResuming(id: string): boolean {
+    return this.resuming.has(id);
+  }
+
+  resumeFailureOf(id: string): string | null {
+    return this.resumeFailures.get(id) ?? null;
+  }
+
+  async openPast(path: string, id: string): Promise<void> {
+    this.leave(null);
     this.selected = path;
     this.selectedSession = null;
     this.previewed = id;
+    this.resumeFailures.delete(id);
+    const wasRunning = this.sessionsOf(path).some((session) => session.runs(id));
+    const session = await this.resume(path, this.pastSession(path, id)).catch((error: unknown) => {
+      this.resumeFailures.set(id, error instanceof Error ? error.message : String(error));
+      return null;
+    });
+    if (session === null || wasRunning) return;
+    if (this.selectedSession === session.id) {
+      this.onlyLookedAt.add(session.id);
+    } else {
+      await this.closeIfUntouched(session.id);
+    }
   }
 
   displayPath(path: string): string {
@@ -170,6 +195,7 @@ export class Workspace {
   }
 
   async closeSession(id: SessionId): Promise<void> {
+    if (this.closing.has(id)) return;
     const session = this.registry.sessions.get(id);
     if (session) {
       this.closing.add(id);
@@ -215,12 +241,25 @@ export class Workspace {
     return session;
   }
 
+  private leave(next: SessionId | null): void {
+    const current = this.selectedSession;
+    if (current === null || current === next || !this.onlyLookedAt.has(current)) return;
+    this.onlyLookedAt.delete(current);
+    void this.closeIfUntouched(current);
+  }
+
+  private async closeIfUntouched(id: SessionId): Promise<void> {
+    if (this.registry.sessions.get(id)?.touched === true) return;
+    await this.closeSession(id).catch(() => undefined);
+  }
+
   private selection(): string {
     return `${this.selected}|${this.selectedSession}|${this.previewed}`;
   }
 
   private forget(path: string, id: SessionId): void {
     this.registry.forget(id);
+    this.onlyLookedAt.delete(id);
     this.open.set(
       path,
       (this.open.get(path) ?? []).filter((open) => open !== id)

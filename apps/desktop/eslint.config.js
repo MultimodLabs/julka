@@ -48,7 +48,12 @@ export default defineConfig(
   },
   {
     files: ['src/lib/components/ui/**'],
-    rules: { 'svelte/no-navigation-without-resolve': 'off' }
+    rules: {
+      'svelte/no-navigation-without-resolve': 'off',
+      '@typescript-eslint/no-unsafe-argument': 'off',
+      '@typescript-eslint/no-unsafe-assignment': 'off',
+      '@typescript-eslint/no-unsafe-call': 'off'
+    }
   },
   {
     // Override or add rule settings here, such as:
