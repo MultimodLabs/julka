@@ -6,7 +6,8 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
-	startSession: (session: SessionId, workingDir: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_session", { session, workingDir }, options),
+	startSession: (session: SessionId, workingDir: string, resume: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_session", { session, workingDir, resume }, options),
+	listSessions: (workingDir: string, options?: InvokeOptions) => __TAURI_INVOKE<PastSession[]>("list_sessions", { workingDir }, options),
 	orderSession: (session: SessionId, order: SessionOrder, options?: InvokeOptions) => __TAURI_INVOKE<null>("order_session", { session, order }, options),
 	listProjects: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("list_projects", undefined, options),
 	addProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("add_project", { path }, options),
@@ -30,6 +31,12 @@ export type FailureReason = { type: "max_turns" } | { type: "execution" } | { ty
 export type ModelChoice = {
 	id: string,
 	name: string,
+};
+
+export type PastSession = {
+	id: string,
+	title: string | null,
+	updatedAt: string | null,
 };
 
 export type Project = {

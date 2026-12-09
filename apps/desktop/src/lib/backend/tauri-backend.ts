@@ -4,8 +4,11 @@ import { commands, events } from '#lib/bindings.js';
 import type { Backend, Folders, ProjectStore } from './backend.js';
 
 export const tauriBackend: Backend = {
-  async startSession(session, workingDir) {
-    await asError(commands.startSession(session, workingDir));
+  async startSession(session, workingDir, resume) {
+    await asError(commands.startSession(session, workingDir, resume));
+  },
+  listSessions(workingDir) {
+    return asError(commands.listSessions(workingDir));
   },
   async orderSession(session, order) {
     await asError(commands.orderSession(session, order));

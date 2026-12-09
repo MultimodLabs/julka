@@ -1,5 +1,7 @@
 use julka_core::acp::Supervisor;
-use julka_core::agent::{AgentLaunch, SessionId, SessionOrder};
+use std::path::Path;
+
+use julka_core::agent::{AgentLaunch, PastSession, SessionId, SessionOrder};
 use julka_core::process::SystemProcessRunner;
 use julka_core::projects::{Project, ProjectRepository};
 use julka_core::providers::AgentProfile;
@@ -28,14 +30,31 @@ pub async fn start_session(
     supervisor: State<'_, AppSupervisor>,
     session: SessionId,
     working_dir: String,
+    resume: Option<String>,
 ) -> Result<(), String> {
-    let launch = AgentLaunch::in_dir(working_dir);
+    let launch = AgentLaunch {
+        resume_session: resume,
+        ..AgentLaunch::in_dir(working_dir)
+    };
     supervisor
         .start(
             session,
             &ClaudeAcp.command(&launch),
             ClaudeAcp.session_setup(&launch),
         )
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn list_sessions(
+    supervisor: State<'_, AppSupervisor>,
+    working_dir: String,
+) -> Result<Vec<PastSession>, String> {
+    let launch = AgentLaunch::in_dir(&working_dir);
+    supervisor
+        .list_sessions(&ClaudeAcp.command(&launch), Path::new(&working_dir))
         .await
         .map_err(|error| error.to_string())
 }

@@ -140,7 +140,7 @@ describe('workspace', () => {
 
     const session = await workspace.startClaude();
 
-    expect(backend.started).toEqual([{ session: 1, workingDir: '/code/julka' }]);
+    expect(backend.started).toEqual([{ session: 1, workingDir: '/code/julka', resume: null }]);
     expect(workspace.sessionOf('/code/julka')).toBe(session);
   });
 
