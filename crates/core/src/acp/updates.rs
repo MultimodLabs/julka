@@ -1,0 +1,552 @@
+use std::collections::HashMap;
+
+use agent_client_protocol::v1::schema::{
+    ContentBlock, ContentChunk, SessionUpdate, ToolCall, ToolCallContent, ToolCallStatus,
+    ToolCallUpdate,
+};
+use serde_json::Value;
+
+use crate::agent::AgentEvent;
+
+#[derive(Debug, Default)]
+pub struct UpdateTranslator {
+    open_tool_calls: HashMap<String, OpenToolCall>,
+}
+
+#[derive(Debug)]
+struct OpenToolCall {
+    name: Option<String>,
+    title: String,
+}
+
+impl OpenToolCall {
+    fn label(&self) -> String {
+        self.name.clone().unwrap_or_else(|| self.title.clone())
+    }
+}
+
+impl UpdateTranslator {
+    pub fn translate(&mut self, update: SessionUpdate) -> Vec<AgentEvent> {
+        match update {
+            SessionUpdate::AgentMessageChunk(chunk) => agent_text(chunk).into_iter().collect(),
+            SessionUpdate::ToolCall(call) => self.started(call),
+            SessionUpdate::ToolCallUpdate(update) => self.updated(update),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn end_turn(&mut self) {
+        self.open_tool_calls.clear();
+    }
+
+    fn started(&mut self, call: ToolCall) -> Vec<AgentEvent> {
+        let id = call.tool_call_id.to_string();
+        let open = OpenToolCall {
+            name: call.name,
+            title: call.title,
+        };
+        let announced = AgentEvent::ToolCall {
+            id: id.clone(),
+            name: open.label(),
+            input: call.raw_input.unwrap_or(Value::Null),
+        };
+        match finished(Some(call.status)) {
+            Some(failed) => {
+                self.open_tool_calls.remove(&id);
+                vec![announced, result(id, call.content, call.raw_output, failed)]
+            }
+            None => {
+                self.open_tool_calls.insert(id, open);
+                vec![announced]
+            }
+        }
+    }
+
+    fn updated(&mut self, update: ToolCallUpdate) -> Vec<AgentEvent> {
+        let id = update.tool_call_id.to_string();
+        let fields = update.fields;
+        let announced = self.open_tool_calls.contains_key(&id);
+        let open = self
+            .open_tool_calls
+            .entry(id.clone())
+            .or_insert(OpenToolCall {
+                name: None,
+                title: id.clone(),
+            });
+        open.name = fields.name.or(open.name.take());
+        open.title = fields.title.unwrap_or(open.title.clone());
+        let status = finished(fields.status);
+        let input = match (fields.raw_input, announced, status) {
+            (None, false, Some(_)) => Some(Value::Null),
+            (input, _, _) => input,
+        };
+        let mut events: Vec<AgentEvent> = input
+            .map(|input| AgentEvent::ToolCall {
+                id: id.clone(),
+                name: open.label(),
+                input,
+            })
+            .into_iter()
+            .collect();
+        if let Some(failed) = status {
+            self.open_tool_calls.remove(&id);
+            events.push(result(id, fields.content, fields.raw_output, failed));
+        }
+        events
+    }
+}
+
+fn finished(status: Option<ToolCallStatus>) -> Option<bool> {
+    match status? {
+        ToolCallStatus::Completed => Some(false),
+        ToolCallStatus::Failed => Some(true),
+        _ => None,
+    }
+}
+
+fn result(
+    tool_call_id: String,
+    content: impl Into<Option<Vec<ToolCallContent>>>,
+    raw_output: Option<Value>,
+    is_error: bool,
+) -> AgentEvent {
+    AgentEvent::ToolResult {
+        tool_call_id,
+        output: output_of(content.into(), raw_output),
+        is_error,
+    }
+}
+
+fn agent_text(chunk: ContentChunk) -> Option<AgentEvent> {
+    match chunk.content {
+        ContentBlock::Text(text) => Some(AgentEvent::AssistantText { text: text.text }),
+        _ => None,
+    }
+}
+
+fn output_of(content: Option<Vec<ToolCallContent>>, raw_output: Option<Value>) -> String {
+    let texts: Vec<String> = content
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(content_text)
+        .collect();
+    if !texts.is_empty() {
+        return texts.join("\n");
+    }
+    match raw_output {
+        Some(Value::String(text)) => text,
+        Some(other) => other.to_string(),
+        None => String::new(),
+    }
+}
+
+fn content_text(content: ToolCallContent) -> Option<String> {
+    match content {
+        ToolCallContent::Content(content) => match content.content {
+            ContentBlock::Text(text) => Some(text.text),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn update(wire: Value) -> SessionUpdate {
+        serde_json::from_value(wire).unwrap()
+    }
+
+    fn translated(updates: Vec<Value>) -> Vec<AgentEvent> {
+        let mut translator = UpdateTranslator::default();
+        updates
+            .into_iter()
+            .flat_map(|wire| translator.translate(update(wire)))
+            .collect()
+    }
+
+    fn tool_call(input: Value) -> AgentEvent {
+        AgentEvent::ToolCall {
+            id: "t1".into(),
+            name: "Write".into(),
+            input,
+        }
+    }
+
+    const STARTED: fn() -> Value = || json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "name": "Write", "title": "Preparing file", "rawInput": {}});
+
+    #[test]
+    fn text_from_the_agent_is_shown() {
+        assert_eq!(
+            translated(vec![
+                json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Done."}})
+            ]),
+            vec![AgentEvent::AssistantText {
+                text: "Done.".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn content_from_the_agent_that_is_not_text_is_ignored() {
+        assert_eq!(
+            translated(vec![
+                json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "image", "data": "", "mimeType": "image/png"}})
+            ]),
+            vec![]
+        );
+    }
+
+    #[test]
+    fn a_tool_call_is_shown_with_its_input() {
+        assert_eq!(translated(vec![STARTED()]), vec![tool_call(json!({}))]);
+    }
+
+    #[test]
+    fn a_tool_call_without_a_name_is_shown_with_its_title() {
+        let untitled =
+            json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Run tests"});
+
+        assert_eq!(
+            translated(vec![untitled]),
+            vec![AgentEvent::ToolCall {
+                id: "t1".into(),
+                name: "Run tests".into(),
+                input: Value::Null,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_tool_call_whose_input_arrives_later_is_shown_again_with_it() {
+        let input = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "rawInput": {"file_path": "/repo/a.txt"}});
+
+        assert_eq!(
+            translated(vec![STARTED(), input]),
+            vec![
+                tool_call(json!({})),
+                tool_call(json!({"file_path": "/repo/a.txt"}))
+            ]
+        );
+    }
+
+    #[test]
+    fn an_update_for_a_tool_call_never_announced_is_shown_under_its_title() {
+        let orphan = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t9", "title": "Read a.txt", "rawInput": {"file": "a.txt"}});
+
+        assert_eq!(
+            translated(vec![orphan]),
+            vec![AgentEvent::ToolCall {
+                id: "t9".into(),
+                name: "Read a.txt".into(),
+                input: json!({"file": "a.txt"}),
+            }]
+        );
+    }
+
+    #[test]
+    fn an_update_for_an_unknown_tool_call_without_a_title_is_shown_under_its_id() {
+        let orphan =
+            json!({"sessionUpdate": "tool_call_update", "toolCallId": "t9", "rawInput": {}});
+
+        assert_eq!(
+            translated(vec![orphan]),
+            vec![AgentEvent::ToolCall {
+                id: "t9".into(),
+                name: "t9".into(),
+                input: json!({}),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_finished_tool_call_without_text_content_falls_back_to_its_raw_output() {
+        let done = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed",
+            "content": [
+                {"type": "content", "content": {"type": "image", "data": "", "mimeType": "image/png"}},
+                {"type": "diff", "path": "/repo/a.txt", "oldText": null, "newText": "acp"}
+            ],
+            "rawOutput": "Written"});
+
+        assert_eq!(
+            translated(vec![STARTED(), done])[1],
+            AgentEvent::ToolResult {
+                tool_call_id: "t1".into(),
+                output: "Written".into(),
+                is_error: false,
+            }
+        );
+    }
+
+    #[test]
+    fn a_tool_call_announced_as_finished_also_gives_its_output() {
+        let instant = json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "name": "Write", "title": "Write a.txt",
+            "rawInput": {}, "status": "failed", "rawOutput": "Denied"});
+
+        assert_eq!(
+            translated(vec![instant]),
+            vec![
+                tool_call(json!({})),
+                AgentEvent::ToolResult {
+                    tool_call_id: "t1".into(),
+                    output: "Denied".into(),
+                    is_error: true,
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn the_last_input_of_a_tool_call_is_shown_before_its_output() {
+        let done = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed",
+            "rawInput": {"command": "cargo test"}, "rawOutput": "ok"});
+
+        assert_eq!(
+            translated(vec![STARTED(), done])[1..],
+            [
+                tool_call(json!({"command": "cargo test"})),
+                AgentEvent::ToolResult {
+                    tool_call_id: "t1".into(),
+                    output: "ok".into(),
+                    is_error: false,
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn a_tool_call_without_a_name_follows_its_latest_title() {
+        let untitled =
+            json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Terminal"});
+        let titled = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "title": "Run cargo test", "rawInput": {"command": "cargo test"}});
+
+        assert_eq!(
+            translated(vec![untitled, titled])[1],
+            AgentEvent::ToolCall {
+                id: "t1".into(),
+                name: "Run cargo test".into(),
+                input: json!({"command": "cargo test"}),
+            }
+        );
+    }
+
+    #[test]
+    fn tool_calls_left_open_are_forgotten_when_the_turn_ends() {
+        let mut translator = UpdateTranslator::default();
+        translator.translate(update(STARTED()));
+
+        translator.end_turn();
+
+        assert_eq!(
+            translator.translate(update(
+                json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "rawInput": {}})
+            )),
+            vec![AgentEvent::ToolCall {
+                id: "t1".into(),
+                name: "t1".into(),
+                input: json!({}),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_tool_call_never_announced_that_finishes_is_shown_before_its_output() {
+        let orphan = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t9", "status": "completed", "rawOutput": "ok"});
+
+        assert_eq!(
+            translated(vec![orphan]),
+            vec![
+                AgentEvent::ToolCall {
+                    id: "t9".into(),
+                    name: "t9".into(),
+                    input: Value::Null,
+                },
+                AgentEvent::ToolResult {
+                    tool_call_id: "t9".into(),
+                    output: "ok".into(),
+                    is_error: false,
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn a_tool_call_announced_again_as_finished_is_no_longer_open() {
+        let finished = json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Write a.txt", "status": "completed"});
+        let stray =
+            json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "rawInput": {}});
+
+        assert_eq!(
+            translated(vec![STARTED(), finished, stray])[3],
+            AgentEvent::ToolCall {
+                id: "t1".into(),
+                name: "t1".into(),
+                input: json!({}),
+            }
+        );
+    }
+
+    #[test]
+    fn an_update_that_changes_nothing_shown_is_ignored() {
+        let progress = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "in_progress"});
+
+        assert_eq!(
+            translated(vec![STARTED(), progress]),
+            vec![tool_call(json!({}))]
+        );
+    }
+
+    #[test]
+    fn a_finished_tool_call_gives_its_output() {
+        let done = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "rawOutput": "File created"});
+
+        assert_eq!(
+            translated(vec![STARTED(), done])[1],
+            AgentEvent::ToolResult {
+                tool_call_id: "t1".into(),
+                output: "File created".into(),
+                is_error: false,
+            }
+        );
+    }
+
+    #[test]
+    fn a_failed_tool_call_gives_its_error() {
+        let failed = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "failed", "rawOutput": "No such file"});
+
+        assert_eq!(
+            translated(vec![STARTED(), failed])[1],
+            AgentEvent::ToolResult {
+                tool_call_id: "t1".into(),
+                output: "No such file".into(),
+                is_error: true,
+            }
+        );
+    }
+
+    #[test]
+    fn the_text_content_of_a_finished_tool_call_is_preferred_to_its_raw_output() {
+        let done = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed",
+            "content": [{"type": "content", "content": {"type": "text", "text": "line 1"}}, {"type": "content", "content": {"type": "text", "text": "line 2"}}],
+            "rawOutput": {"ignored": true}});
+
+        assert_eq!(
+            translated(vec![STARTED(), done])[1],
+            AgentEvent::ToolResult {
+                tool_call_id: "t1".into(),
+                output: "line 1\nline 2".into(),
+                is_error: false,
+            }
+        );
+    }
+
+    #[test]
+    fn a_raw_output_that_is_not_text_is_shown_as_json() {
+        let done = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "rawOutput": {"exitCode": 0}});
+
+        assert_eq!(
+            translated(vec![STARTED(), done])[1],
+            AgentEvent::ToolResult {
+                tool_call_id: "t1".into(),
+                output: r#"{"exitCode":0}"#.into(),
+                is_error: false,
+            }
+        );
+    }
+
+    #[test]
+    fn a_finished_tool_call_without_output_gives_an_empty_result() {
+        let done =
+            json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"});
+
+        assert_eq!(
+            translated(vec![STARTED(), done])[1],
+            AgentEvent::ToolResult {
+                tool_call_id: "t1".into(),
+                output: String::new(),
+                is_error: false,
+            }
+        );
+    }
+
+    #[test]
+    fn updates_that_julka_does_not_show_are_ignored() {
+        assert_eq!(
+            translated(vec![
+                json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "hmm"}}),
+                json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "hi"}}),
+                json!({"sessionUpdate": "session_info_update", "title": "Fix the build"}),
+                json!({"sessionUpdate": "usage_update", "used": 1, "size": 10}),
+                json!({"sessionUpdate": "available_commands_update", "availableCommands": []}),
+                json!({"sessionUpdate": "current_mode_update", "currentModeId": "default"}),
+            ]),
+            vec![]
+        );
+    }
+
+    const CLAUDE_WRITE_TURN: &str =
+        include_str!("../../tests/fixtures/acp_claude_write_turn.jsonl");
+
+    fn captured_updates() -> Vec<SessionUpdate> {
+        CLAUDE_WRITE_TURN
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|message| message["method"] == "session/update")
+            .map(|message| {
+                serde_json::from_value::<agent_client_protocol::v1::schema::SessionNotification>(
+                    message["params"].clone(),
+                )
+                .unwrap()
+                .update
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_real_claude_turn_reads_as_a_tool_call_its_result_and_the_answer() {
+        let mut translator = UpdateTranslator::default();
+        let events: Vec<AgentEvent> = captured_updates()
+            .into_iter()
+            .flat_map(|update| translator.translate(update))
+            .collect();
+        let tool_id = "toolu_01Far8SLk8kNMkuTZB7p8VmJ";
+        let answer: String = events
+            .iter()
+            .filter_map(|event| match event {
+                AgentEvent::AssistantText { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+
+        assert_eq!(
+            events[..4],
+            [
+                AgentEvent::ToolCall {
+                    id: tool_id.into(),
+                    name: "Write".into(),
+                    input: json!({}),
+                },
+                AgentEvent::ToolCall {
+                    id: tool_id.into(),
+                    name: "Write".into(),
+                    input: json!({"file_path": "/repo/proof.txt"}),
+                },
+                AgentEvent::ToolCall {
+                    id: tool_id.into(),
+                    name: "Write".into(),
+                    input: json!({"file_path": "/repo/proof.txt", "content": "acp"}),
+                },
+                AgentEvent::ToolResult {
+                    tool_call_id: tool_id.into(),
+                    output: "File created successfully at: /repo/proof.txt (file state is current in your context \u{2014} no need to Read it back)".into(),
+                    is_error: false,
+                },
+            ]
+        );
+        assert_eq!(answer, "Done. The file `/repo/proof.txt` contains `acp`.");
+        assert_eq!(events.len(), 12);
+    }
+}
