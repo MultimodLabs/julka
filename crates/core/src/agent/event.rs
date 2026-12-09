@@ -14,6 +14,7 @@ pub enum AgentEvent {
     SessionStarted {
         session_id: String,
         model: String,
+        models: Vec<ModelChoice>,
     },
     StateChanged {
         state: AgentState,
@@ -50,6 +51,13 @@ pub enum AgentEvent {
         outcome: PromptOutcome,
         cost_usd: Option<f64>,
     },
+}
+
+#[cfg_attr(feature = "bindings", derive(serde::Serialize, specta::Type))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelChoice {
+    pub id: String,
+    pub name: String,
 }
 
 #[cfg_attr(

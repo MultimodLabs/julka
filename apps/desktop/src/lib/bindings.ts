@@ -19,13 +19,18 @@ export const events = {
 };
 
 /* Types */
-export type AgentEvent = { type: "session_started"; sessionId: string; model: string } | { type: "state_changed"; state: AgentState } | { type: "assistant_text"; text: string } | { type: "tool_call"; id: string; name: string; input: unknown } | { type: "permission_requested"; requestId: string; toolCallId: string | null; toolName: string | null; input: unknown; description: string | null } | { type: "request_cancelled"; requestId: string } | { type: "tool_result"; toolCallId: string; output: string; isError: boolean } | { type: "quota"; windows: QuotaWindow[] } | { type: "prompt_completed"; outcome: PromptOutcome; costUsd: number | null };
+export type AgentEvent = { type: "session_started"; sessionId: string; model: string; models: ModelChoice[] } | { type: "state_changed"; state: AgentState } | { type: "assistant_text"; text: string } | { type: "tool_call"; id: string; name: string; input: unknown } | { type: "permission_requested"; requestId: string; toolCallId: string | null; toolName: string | null; input: unknown; description: string | null } | { type: "request_cancelled"; requestId: string } | { type: "tool_result"; toolCallId: string; output: string; isError: boolean } | { type: "quota"; windows: QuotaWindow[] } | { type: "prompt_completed"; outcome: PromptOutcome; costUsd: number | null };
 
 export type AgentState = "working" | "waiting_for_user" | "idle";
 
 export type DecodeError = { type: "invalid_json"; reason: string; lineStart: string };
 
 export type FailureReason = { type: "max_turns" } | { type: "execution" } | { type: "api" } | { type: "other"; detail: string };
+
+export type ModelChoice = {
+	id: string,
+	name: string,
+};
 
 export type Project = {
 	path: string,

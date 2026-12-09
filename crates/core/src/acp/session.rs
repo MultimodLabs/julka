@@ -73,6 +73,7 @@ impl<H: AgentHandle> SessionActor<H> {
                 publisher.agent(AgentEvent::SessionStarted {
                     session_id: session.session.session_id().to_string(),
                     model: session.model.unwrap_or_default(),
+                    models: session.models,
                 });
                 publisher.agent(AgentEvent::StateChanged {
                     state: AgentState::Idle,
