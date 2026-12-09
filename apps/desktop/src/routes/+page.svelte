@@ -1,7 +1,10 @@
 <script lang="ts">
   import ProjectList from '#lib/components/projects/ProjectList.svelte';
+  import ProjectSessions from '#lib/components/projects/ProjectSessions.svelte';
   import ProjectView from '#lib/components/projects/ProjectView.svelte';
+  import type { SessionId } from '#lib/bindings.js';
   import { useFolders, useWorkspace } from '#lib/context.js';
+  import { summaryOf } from '#lib/sessions/status.js';
 
   const workspace = useWorkspace();
   const folders = useFolders();
@@ -29,31 +32,60 @@
   function removeProject(path: string) {
     return attempt(() => workspace.removeProject(path));
   }
+
+  function startSession(resume: string | null) {
+    return attempt(async () => {
+      await workspace.startClaude(resume);
+    });
+  }
+
+  function closeSession(session: SessionId) {
+    return attempt(() => workspace.closeSession(session));
+  }
 </script>
 
 <div class="app">
   <ProjectList
     projects={workspace.projects}
     selected={workspace.current?.path ?? null}
-    statusOf={(path: string) => workspace.sessionOf(path)?.status ?? null}
+    statusOf={(path: string) =>
+      summaryOf(workspace.sessionsOf(path).map((session) => session.status))}
     onSelect={(path: string) => workspace.select(path)}
+    onNewSession={() => startSession(null)}
     onAdd={addProject}
     onRemove={removeProject}
-  />
+  >
+    {#snippet sessions()}
+      {#if workspace.current}
+        <ProjectSessions
+          sessions={workspace.sessionsOf(workspace.current.path)}
+          past={workspace.pastSessionsOf(workspace.current.path)}
+          pastFailure={workspace.pastFailureOf(workspace.current.path)}
+          current={workspace.currentSession?.id ?? null}
+          onOpen={(session: SessionId) => workspace.openSession(session)}
+          onClose={closeSession}
+          onResume={(session: string) => startSession(session)}
+        />
+      {/if}
+    {/snippet}
+  </ProjectList>
   <main>
     {#if failure}
       <p class="failure">{failure}</p>
     {/if}
     {#if workspace.current}
-      {#key workspace.current.path}
+      {#key workspace.currentSession?.id ?? workspace.current.path}
         <ProjectView
           project={workspace.current}
           displayPath={workspace.displayPath(workspace.current.path)}
-          session={workspace.sessionOf(workspace.current.path)}
-          pastSessions={() => workspace.pastSessions()}
-          onStart={async (resume: string | null) => {
-            await workspace.startClaude(resume);
+          session={workspace.currentSession}
+          onStart={async () => {
+            await workspace.startClaude();
           }}
+          onRestart={(session: SessionId) =>
+            attempt(async () => {
+              await workspace.restart(session);
+            })}
         />
       {/key}
     {:else}

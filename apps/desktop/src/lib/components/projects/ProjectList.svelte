@@ -1,20 +1,26 @@
 <script lang="ts">
   import StatusDot from '#lib/components/StatusDot.svelte';
   import type { SessionStatus } from '#lib/sessions/status.js';
+  import Plus from '@lucide/svelte/icons/plus';
+  import type { Snippet } from 'svelte';
   import type { Project } from '#lib/bindings.js';
 
   let {
     projects,
     selected,
     statusOf,
+    sessions,
     onSelect,
+    onNewSession,
     onAdd,
     onRemove
   }: {
     projects: Project[];
     selected: string | null;
     statusOf: (path: string) => SessionStatus | null;
+    sessions: Snippet;
     onSelect: (path: string) => void;
+    onNewSession: () => void;
     onAdd: () => void;
     onRemove: (path: string) => void;
   } = $props();
@@ -29,6 +35,11 @@
           <StatusDot status={statusOf(project.path)} />
           {project.name}
         </button>
+        {#if project.path === selected}
+          <button class="new" title="Start a new session" onclick={onNewSession}>
+            <Plus class="size-3.5" />
+          </button>
+        {/if}
         <button
           class="remove"
           title="Remove {project.name} from Julka"
@@ -37,6 +48,9 @@
           ×
         </button>
       </li>
+      {#if project.path === selected}
+        <li class="sessions">{@render sessions()}</li>
+      {/if}
     {/each}
   </ul>
   <button class="add" onclick={onAdd}>+ Project</button>
@@ -83,6 +97,22 @@
     align-items: center;
     min-width: 0;
     text-align: left;
+    background: none;
+    border: none;
+  }
+
+  .sessions {
+    display: block;
+  }
+
+  .sessions:hover {
+    background: none;
+  }
+
+  .new {
+    display: flex;
+    padding: 4px;
+    color: #999;
     background: none;
     border: none;
   }

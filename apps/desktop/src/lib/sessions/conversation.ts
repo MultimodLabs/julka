@@ -39,6 +39,7 @@ export type Conversation = {
   joining: 'text' | 'prompt' | null;
   model: string | null;
   models: readonly ModelChoice[];
+  agentSessionId: string | null;
 };
 
 export const emptyConversation: Conversation = {
@@ -48,7 +49,8 @@ export const emptyConversation: Conversation = {
   nextEntryId: 1,
   joining: null,
   model: null,
-  models: []
+  models: [],
+  agentSessionId: null
 };
 
 export function withPrompt(conversation: Conversation, text: string): Conversation {
@@ -140,7 +142,12 @@ function applyEvent(conversation: Conversation, event: AgentEvent): Conversation
     case 'prompt_completed':
       return append(endTurn(conversation), outcomeNotice(event.outcome, event.costUsd));
     case 'session_started':
-      return { ...conversation, model: event.model, models: event.models };
+      return {
+        ...conversation,
+        model: event.model,
+        models: event.models,
+        agentSessionId: event.sessionId
+      };
     case 'model_changed':
       return { ...conversation, model: event.model };
     case 'quota':

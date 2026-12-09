@@ -1,31 +1,30 @@
 <script lang="ts">
   import SessionView from '#lib/components/session/SessionView.svelte';
   import type { Session } from '#lib/sessions/session.svelte.js';
-  import type { PastSession, Project } from '#lib/bindings.js';
-  import PastSessions from './PastSessions.svelte';
+  import type { Project, SessionId } from '#lib/bindings.js';
 
   let {
     project,
     displayPath,
     session,
-    pastSessions,
-    onStart
+    onStart,
+    onRestart
   }: {
     project: Project;
     displayPath: string;
     session: Session | null;
-    pastSessions: () => Promise<PastSession[]>;
-    onStart: (resume: string | null) => Promise<void>;
+    onStart: () => Promise<void>;
+    onRestart: (session: SessionId) => void;
   } = $props();
 
   let starting = $state(false);
   let failure = $state<string | null>(null);
 
-  async function start(resume: string | null = null) {
+  async function start() {
     starting = true;
     failure = null;
     try {
-      await onStart(resume);
+      await onStart();
     } catch (error) {
       failure = error instanceof Error ? error.message : String(error);
     } finally {
@@ -35,22 +34,23 @@
 </script>
 
 {#if session}
-  <SessionView {session} name={project.name} {displayPath} onRestart={() => start()} {starting} />
+  <SessionView
+    {session}
+    name={project.name}
+    {displayPath}
+    onRestart={() => onRestart(session.id)}
+    {starting}
+  />
   {#if failure}
     <p class="failure">{failure}</p>
   {/if}
 {:else}
   <div class="empty">
     <p>{project.name}</p>
-    <button onclick={() => start()} disabled={starting}>Start Claude</button>
+    <button onclick={start} disabled={starting}>Start Claude</button>
     {#if failure}
       <p class="failure">{failure}</p>
     {/if}
-    <PastSessions
-      load={pastSessions}
-      disabled={starting}
-      onResume={(resume: string) => start(resume)}
-    />
   </div>
 {/if}
 
