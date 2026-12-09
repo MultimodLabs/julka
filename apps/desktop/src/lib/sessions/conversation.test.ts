@@ -6,6 +6,7 @@ import {
   withAnswer,
   withPrompt,
   withRetry,
+  withoutEntry,
   type Conversation
 } from './conversation.js';
 
@@ -53,6 +54,73 @@ describe('conversation', () => {
   it('shows what the agent says', () => {
     expect(after(agent({ type: 'assistant_text', text: 'Done.' })).entries).toMatchObject([
       { kind: 'text', text: 'Done.' }
+    ]);
+  });
+
+  it('joins what the agent says in pieces', () => {
+    const conversation = after(
+      agent({ type: 'assistant_text', text: 'Do' }),
+      agent({ type: 'assistant_text', text: 'ne.' })
+    );
+
+    expect(conversation.entries).toMatchObject([{ kind: 'text', text: 'Done.' }]);
+  });
+
+  it('starts a new text once the agent did something else', () => {
+    const conversation = after(
+      agent({ type: 'assistant_text', text: 'Reading.' }),
+      agent({ type: 'tool_call', id: 't1', name: 'Read', input: {} }),
+      agent({ type: 'assistant_text', text: 'Done.' })
+    );
+
+    expect(conversation.entries).toMatchObject([
+      { kind: 'text', text: 'Reading.' },
+      { kind: 'tool' },
+      { kind: 'text', text: 'Done.' }
+    ]);
+  });
+
+  it('starts a new text after a tool call was updated', () => {
+    const conversation = after(
+      agent({ type: 'tool_call', id: 't1', name: 'Write', input: {} }),
+      agent({ type: 'assistant_text', text: 'Writing.' }),
+      agent({ type: 'tool_call', id: 't1', name: 'Write', input: { file: 'a' } }),
+      agent({ type: 'assistant_text', text: 'Done.' })
+    );
+
+    expect(conversation.entries).toMatchObject([
+      { kind: 'tool' },
+      { kind: 'text', text: 'Writing.' },
+      { kind: 'text', text: 'Done.' }
+    ]);
+  });
+
+  it('keeps joining text across events that show nothing', () => {
+    const conversation = after(
+      agent({ type: 'assistant_text', text: 'Do' }),
+      agent({ type: 'quota', windows: [] }),
+      agent({ type: 'assistant_text', text: 'ne.' })
+    );
+
+    expect(conversation.entries).toMatchObject([{ kind: 'text', text: 'Done.' }]);
+  });
+
+  it('can take back an entry', () => {
+    const asked = withPrompt(emptyConversation, 'hello');
+
+    expect(withoutEntry(asked, asked.entries[0].id).entries).toEqual([]);
+  });
+
+  it('updates a tool call in place as its input arrives', () => {
+    const conversation = after(
+      agent({ type: 'tool_call', id: 't1', name: 'Write', input: {} }),
+      agent({ type: 'assistant_text', text: 'Writing.' }),
+      agent({ type: 'tool_call', id: 't1', name: 'Write', input: { file: 'a' } })
+    );
+
+    expect(conversation.entries).toMatchObject([
+      { id: 1, kind: 'tool', toolCallId: 't1', name: 'Write', input: { file: 'a' } },
+      { kind: 'text', text: 'Writing.' }
     ]);
   });
 
@@ -250,10 +318,12 @@ describe('conversation', () => {
     ]);
   });
 
-  it('shows why the agent ended when it left errors', () => {
-    const ended = after({ type: 'ended', errorOutput: ['Not logged in'] });
+  it('keeps the agent logs out of a normal end', () => {
+    const ended = after({ type: 'ended', errorOutput: ['[session/create] phase=settings'] });
 
-    expect(ended.entries).toMatchObject([{ kind: 'notice', text: 'Not logged in', tone: 'error' }]);
+    expect(ended.entries).toMatchObject([
+      { kind: 'notice', text: 'The agent has stopped', tone: 'info' }
+    ]);
   });
 
   it('shows why the agent crashed', () => {

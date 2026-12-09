@@ -19,6 +19,20 @@ describe('session', () => {
     expect(backend.orders).toEqual([{ session: 7, order: { type: 'send_prompt', text: 'hello' } }]);
   });
 
+  it('shows the prompt before the agent starts answering it', async () => {
+    const { session } = setup();
+    session.draft = 'hello';
+
+    const sending = session.send();
+    session.apply({ type: 'agent', event: { type: 'assistant_text', text: 'Hi.' } });
+    await sending;
+
+    expect(session.conversation.entries).toMatchObject([
+      { kind: 'prompt', text: 'hello' },
+      { kind: 'text', text: 'Hi.' }
+    ]);
+  });
+
   it('ignores a blank prompt', async () => {
     const { backend, session } = setup();
     session.draft = '   ';

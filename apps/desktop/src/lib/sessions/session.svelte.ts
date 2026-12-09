@@ -5,7 +5,8 @@ import {
   emptyConversation,
   withAnswer,
   withPrompt,
-  withRetry
+  withRetry,
+  withoutEntry
 } from './conversation.js';
 import { statusOf } from './status.js';
 
@@ -31,11 +32,14 @@ export class Session {
     const typed = this.draft;
     const prompt = typed.trim();
     if (prompt === '') return;
-    if (await this.order({ type: 'send_prompt', text: prompt })) {
-      this.conversation = withPrompt(this.conversation, prompt);
-      if (this.draft === typed) {
-        this.draft = '';
-      }
+    const promptId = this.conversation.nextEntryId;
+    this.conversation = withPrompt(this.conversation, prompt);
+    if (!(await this.order({ type: 'send_prompt', text: prompt }))) {
+      this.conversation = withoutEntry(this.conversation, promptId);
+      return;
+    }
+    if (this.draft === typed) {
+      this.draft = '';
     }
   }
 

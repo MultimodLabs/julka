@@ -29,13 +29,15 @@ export type Conversation = {
   state: AgentState | null;
   outcome: 'running' | 'ended' | 'crashed';
   nextEntryId: number;
+  joinsText: boolean;
 };
 
 export const emptyConversation: Conversation = {
   entries: [],
   state: null,
   outcome: 'running',
-  nextEntryId: 1
+  nextEntryId: 1,
+  joinsText: false
 };
 
 export function withPrompt(conversation: Conversation, text: string): Conversation {
@@ -48,6 +50,10 @@ export function withAnswer(
   status: 'allowed' | 'denied'
 ): Conversation {
   return settlePermissions(conversation, status, (entry) => entry.requestId === requestId);
+}
+
+export function withoutEntry(conversation: Conversation, id: number): Conversation {
+  return { ...conversation, entries: conversation.entries.filter((entry) => entry.id !== id) };
 }
 
 export function withRetry(conversation: Conversation, requestId: string): Conversation {
@@ -76,7 +82,7 @@ export function applyChange(conversation: Conversation, change: SessionChange): 
         notice([change.reason, ...change.errorOutput].join('\n'), 'error')
       );
     case 'ended':
-      return close(conversation, 'ended', endNotice(change.errorOutput));
+      return close(conversation, 'ended', notice('The agent has stopped', 'info'));
   }
 }
 
@@ -85,9 +91,9 @@ function applyEvent(conversation: Conversation, event: AgentEvent): Conversation
     case 'state_changed':
       return { ...conversation, state: event.state };
     case 'assistant_text':
-      return append(conversation, { kind: 'text', text: event.text });
+      return withText(conversation, event.text);
     case 'tool_call':
-      return append(conversation, {
+      return withToolCall(conversation, {
         kind: 'tool',
         toolCallId: event.id,
         name: event.name,
@@ -147,12 +153,6 @@ function outcomeNotice(outcome: PromptOutcome, costUsd: number | null): EntryCon
   return notice(`${ending}${cost}`, 'info');
 }
 
-function endNotice(errorOutput: string[]): EntryContent {
-  return errorOutput.length === 0
-    ? notice('The agent has stopped', 'info')
-    : notice(errorOutput.join('\n'), 'error');
-}
-
 function close(
   conversation: Conversation,
   outcome: 'ended' | 'crashed',
@@ -173,6 +173,33 @@ function settlePermissions(
       : entry
   );
   return { ...conversation, entries };
+}
+
+function withText(conversation: Conversation, text: string): Conversation {
+  const last = conversation.entries.at(-1);
+  if (last?.kind !== 'text' || !conversation.joinsText) {
+    return { ...append(conversation, { kind: 'text', text }), joinsText: true };
+  }
+  const joined = { ...last, text: last.text + text };
+  return { ...conversation, entries: [...conversation.entries.slice(0, -1), joined] };
+}
+
+function withToolCall(
+  conversation: Conversation,
+  call: Extract<EntryContent, { kind: 'tool' }>
+): Conversation {
+  const known = conversation.entries.some(
+    (entry) => entry.kind === 'tool' && entry.toolCallId === call.toolCallId
+  );
+  if (!known) {
+    return append(conversation, call);
+  }
+  const entries = conversation.entries.map((entry) =>
+    entry.kind === 'tool' && entry.toolCallId === call.toolCallId
+      ? { ...call, id: entry.id }
+      : entry
+  );
+  return { ...conversation, entries, joinsText: false };
 }
 
 function append(conversation: Conversation, content: EntryContent): Conversation {
