@@ -59,7 +59,7 @@
   >
     {#snippet sessions(path: string)}
       <ProjectSessions
-        rows={workspace.rowsOf(path)}
+        groups={workspace.groupsOf(path)}
         loadsPast={path === workspace.current?.path}
         pastLoaded={workspace.hasLoadedPast(path)}
         pastFailure={workspace.pastFailureOf(path)}

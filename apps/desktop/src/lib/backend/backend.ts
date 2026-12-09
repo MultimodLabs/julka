@@ -1,5 +1,5 @@
 import type {
-  PastSession,
+  ProjectHistory,
   Project,
   SessionId,
   SessionOrder,
@@ -8,7 +8,7 @@ import type {
 
 export interface Backend {
   startSession(session: SessionId, workingDir: string, resume: string | null): Promise<void>;
-  listSessions(workingDir: string): Promise<PastSession[]>;
+  listSessions(workingDir: string): Promise<ProjectHistory>;
   orderSession(session: SessionId, order: SessionOrder): Promise<void>;
   onSessionUpdate(listener: (update: SessionUpdate) => void): Promise<() => void>;
 }

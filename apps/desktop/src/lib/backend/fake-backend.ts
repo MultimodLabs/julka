@@ -1,9 +1,17 @@
-import type { PastSession, SessionId, SessionOrder, SessionUpdate } from '#lib/bindings.js';
+import type {
+  PastSession,
+  ProjectHistory,
+  SessionId,
+  SessionOrder,
+  SessionUpdate,
+  Worktree
+} from '#lib/bindings.js';
 import type { Backend } from './backend.js';
 
 export class FakeBackend implements Backend {
   started: { session: SessionId; workingDir: string; resume: string | null }[] = [];
   pastSessions: PastSession[] = [];
+  worktrees: Worktree[] = [];
   listed: string[] = [];
   orders: { session: SessionId; order: SessionOrder }[] = [];
   failure: string | null = null;
@@ -14,10 +22,10 @@ export class FakeBackend implements Backend {
     return this.settle();
   }
 
-  async listSessions(workingDir: string): Promise<PastSession[]> {
+  async listSessions(workingDir: string): Promise<ProjectHistory> {
     this.listed.push(workingDir);
     await this.settle();
-    return this.pastSessions;
+    return { worktrees: this.worktrees, sessions: this.pastSessions };
   }
 
   failingOrders: SessionId[] = [];

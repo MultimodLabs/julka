@@ -1,9 +1,9 @@
 use julka_core::acp::Supervisor;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use julka_core::agent::{AgentLaunch, PastSession, SessionId, SessionOrder};
 use julka_core::process::SystemProcessRunner;
-use julka_core::projects::{GitWorktrees, Project, ProjectRepository, WorktreeSource};
+use julka_core::projects::{GitWorktrees, Project, ProjectRepository, Worktree, WorktreeSource};
 use julka_core::providers::AgentProfile;
 use julka_core::providers::claude::ClaudeAcp;
 use tauri::State;
@@ -46,29 +46,36 @@ pub async fn start_session(
         .map_err(|error| error.to_string())
 }
 
+#[derive(serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectHistory {
+    worktrees: Vec<Worktree>,
+    sessions: Vec<PastSession>,
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn list_sessions(
     supervisor: State<'_, AppSupervisor>,
     working_dir: String,
-) -> Result<Vec<PastSession>, String> {
+) -> Result<ProjectHistory, String> {
     let launch = AgentLaunch::in_dir(&working_dir);
     let project = PathBuf::from(&working_dir);
-    let folders = tauri::async_runtime::spawn_blocking(move || worktree_folders(&project))
+    let worktrees = tauri::async_runtime::spawn_blocking(move || GitWorktrees.worktrees(&project))
         .await
         .map_err(|error| error.to_string())?;
-    supervisor
+    let folders: Vec<PathBuf> = worktrees
+        .iter()
+        .map(|worktree| worktree.path.clone())
+        .collect();
+    let sessions = supervisor
         .list_sessions(&ClaudeAcp.command(&launch), &folders)
         .await
-        .map_err(|error| error.to_string())
-}
-
-fn worktree_folders(project: &Path) -> Vec<PathBuf> {
-    GitWorktrees
-        .worktrees(project)
-        .into_iter()
-        .map(|worktree| worktree.path)
-        .collect()
+        .map_err(|error| error.to_string())?;
+    Ok(ProjectHistory {
+        worktrees,
+        sessions,
+    })
 }
 
 #[tauri::command]
