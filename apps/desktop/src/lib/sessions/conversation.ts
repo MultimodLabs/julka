@@ -125,17 +125,10 @@ function applyEvent(conversation: Conversation, event: AgentEvent): Conversation
         settlePermissions(conversation, 'cancelled', () => true),
         outcomeNotice(event.outcome, event.costUsd)
       );
-    case 'from_subagent':
-      return asksForAnAnswer(event.event) ? applyEvent(conversation, event.event) : conversation;
     case 'session_started':
     case 'quota':
-    case 'unsupported_request':
       return conversation;
   }
-}
-
-function asksForAnAnswer(event: AgentEvent): boolean {
-  return event.type === 'permission_requested' || event.type === 'request_cancelled';
 }
 
 function retryAnswer(conversation: Conversation, order: SessionOrder): Conversation {

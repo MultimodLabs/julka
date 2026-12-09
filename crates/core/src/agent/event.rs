@@ -38,10 +38,6 @@ pub enum AgentEvent {
     RequestCancelled {
         request_id: String,
     },
-    UnsupportedRequest {
-        request_id: String,
-        kind: Option<String>,
-    },
     ToolResult {
         tool_call_id: String,
         output: String,
@@ -49,10 +45,6 @@ pub enum AgentEvent {
     },
     Quota {
         windows: Vec<QuotaWindow>,
-    },
-    FromSubagent {
-        parent_tool_call_id: String,
-        event: Box<AgentEvent>,
     },
     PromptCompleted {
         outcome: PromptOutcome,

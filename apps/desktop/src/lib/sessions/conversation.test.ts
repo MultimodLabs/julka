@@ -214,38 +214,6 @@ describe('conversation', () => {
     expect(after(failed).entries[0]).toMatchObject({ text: 'Failed: max_turns' });
   });
 
-  it('shows a permission asked by a subagent', () => {
-    const fromSubagent = agent({
-      type: 'from_subagent',
-      parentToolCallId: 't1',
-      event: {
-        type: 'permission_requested',
-        requestId: 'r5',
-        toolCallId: null,
-        toolName: 'Read',
-        input: {},
-        description: null
-      }
-    });
-
-    expect(after(fromSubagent).entries).toMatchObject([
-      { kind: 'permission', requestId: 'r5', toolName: 'Read', input: {}, status: 'pending' }
-    ]);
-  });
-
-  it('marks a subagent permission that was cancelled', () => {
-    const conversation = after(
-      permission,
-      agent({
-        type: 'from_subagent',
-        parentToolCallId: 't1',
-        event: { type: 'request_cancelled', requestId: 'r1' }
-      })
-    );
-
-    expect(conversation.entries[0]).toMatchObject({ status: 'cancelled' });
-  });
-
   it('forgets the permissions left unanswered when the prompt completes', () => {
     const conversation = after(
       permission,
@@ -276,13 +244,7 @@ describe('conversation', () => {
   it('ignores the events it does not show', () => {
     const ignored = after(
       agent({ type: 'session_started', sessionId: 's', model: 'haiku' }),
-      agent({ type: 'quota', windows: [] }),
-      agent({ type: 'unsupported_request', requestId: 'r2', kind: null }),
-      agent({
-        type: 'from_subagent',
-        parentToolCallId: 't1',
-        event: { type: 'assistant_text', text: 'hidden' }
-      })
+      agent({ type: 'quota', windows: [] })
     );
 
     expect(ignored).toEqual(emptyConversation);
