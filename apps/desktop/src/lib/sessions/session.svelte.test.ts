@@ -227,6 +227,41 @@ describe('session', () => {
     expect(await session.stop()).toBe(false);
   });
 
+  it('is untouched until the user does something in it', () => {
+    const { session } = setup();
+
+    expect(session.touched).toBe(false);
+  });
+
+  it('is touched once something is typed', () => {
+    const { session } = setup();
+    session.draft = 'Go on';
+
+    expect(session.touched).toBe(true);
+  });
+
+  it('is touched once a prompt is sent', async () => {
+    const { session } = setup();
+    session.draft = 'Go on';
+    await session.send();
+
+    expect(session.touched).toBe(true);
+  });
+
+  it('is touched once a model is chosen', async () => {
+    const { session } = setup();
+    await session.chooseModel('opus');
+
+    expect(session.touched).toBe(true);
+  });
+
+  it('is touched once a permission is answered', async () => {
+    const { session } = setup();
+    await session.deny('r-1');
+
+    expect(session.touched).toBe(true);
+  });
+
   it('derives its status from what the agent reports', () => {
     const { session } = setup();
 

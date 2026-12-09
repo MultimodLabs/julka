@@ -218,41 +218,6 @@ describe('workspace', () => {
     expect(workspace.currentPast).toBeNull();
   });
 
-  it('previews a past session without starting it', async () => {
-    const { backend, workspace } = setup();
-    backend.pastSessions = [{ id: 's-old', title: 'Fix the build', updatedAt: null }];
-    await workspace.addProject('/code/julka');
-    await settled();
-
-    workspace.previewPast('/code/julka', 's-old');
-
-    expect(workspace.currentPast).toEqual(backend.pastSessions[0]);
-    expect(workspace.currentSession).toBeNull();
-    expect(backend.started).toEqual([]);
-  });
-
-  it('opens a past session once it is resumed from its preview', async () => {
-    const { backend, workspace } = setup();
-    backend.pastSessions = [{ id: 's-old', title: 'Fix the build', updatedAt: null }];
-    await workspace.addProject('/code/julka');
-    await settled();
-    workspace.previewPast('/code/julka', 's-old');
-
-    const resumed = await workspace.startClaude('s-old');
-
-    expect(workspace.currentSession).toBe(resumed);
-    expect(workspace.currentPast).toBeNull();
-  });
-
-  it('previews nothing for a past session it does not know', async () => {
-    const { workspace } = setup();
-    await workspace.addProject('/code/julka');
-
-    workspace.previewPast('/code/julka', 's-unknown');
-
-    expect(workspace.currentPast).toBeNull();
-  });
-
   it('shows the start of a project without open sessions', async () => {
     const { workspace } = setup();
     await workspace.addProject('/code/julka');
@@ -409,20 +374,6 @@ describe('workspace', () => {
     expect(workspace.sessionsOf('/code/julka')).toEqual([session]);
   });
 
-  it('leaves the preview of a past session when a session is opened', async () => {
-    const { backend, workspace } = setup();
-    backend.pastSessions = [{ id: 's-old', title: 'Fix the build', updatedAt: null }];
-    await workspace.addProject('/code/julka');
-    await settled();
-    const open = await workspace.startClaude();
-    workspace.previewPast('/code/julka', 's-old');
-
-    workspace.openSession(open.id);
-
-    expect(workspace.currentPast).toBeNull();
-    expect(workspace.currentSession).toBe(open);
-  });
-
   it('forgets the sessions it could stop when a project cannot be removed', async () => {
     const { backend, registry, workspace } = setup();
     await workspace.addProject('/code/julka');
@@ -510,22 +461,156 @@ describe('workspace', () => {
     expect(backend.listed).toEqual(['/code/julka']);
   });
 
-  it('stays on the preview the user moved to while another session was resuming', async () => {
-    const { backend, workspace } = setup();
-    backend.pastSessions = [
-      { id: 's-one', title: 'One', updatedAt: null },
-      { id: 's-two', title: 'Two', updatedAt: null }
-    ];
-    await workspace.addProject('/code/julka');
+  async function withPast(...titles: string[]) {
+    const fixture = setup();
+    fixture.backend.pastSessions = titles.map((title, index) => ({
+      id: `s-${index + 1}`,
+      title,
+      updatedAt: null
+    }));
+    await fixture.workspace.addProject('/code/julka');
     await settled();
-    workspace.previewPast('/code/julka', 's-one');
+    return fixture;
+  }
 
-    const resuming = workspace.startClaude('s-one');
-    workspace.previewPast('/code/julka', 's-two');
-    const resumed = await resuming;
+  it('opens a past session by resuming it straight away', async () => {
+    const { backend, workspace } = await withPast('Fix the build');
 
-    expect(workspace.currentPast?.id).toBe('s-two');
+    await workspace.openPast('/code/julka', 's-1');
+
+    expect(backend.started).toEqual([{ session: 1, workingDir: '/code/julka', resume: 's-1' }]);
+    expect(workspace.currentSession?.title).toBe('Fix the build');
+  });
+
+  it('shows a past session as resuming until its agent answers', async () => {
+    const { workspace } = await withPast('Fix the build');
+
+    const opening = workspace.openPast('/code/julka', 's-1');
+
+    expect(workspace.isResuming('s-1')).toBe(true);
+    expect(workspace.currentPast?.id).toBe('s-1');
+    await opening;
+    expect(workspace.isResuming('s-1')).toBe(false);
+  });
+
+  it('keeps why a past session could not be resumed so it can be retried', async () => {
+    const { backend, workspace } = await withPast('Fix the build');
+    backend.failure = 'npx not found';
+
+    await workspace.openPast('/code/julka', 's-1');
+
+    expect(workspace.resumeFailureOf('s-1')).toBe('npx not found');
+    expect(workspace.currentPast?.id).toBe('s-1');
+    backend.failure = null;
+    await workspace.openPast('/code/julka', 's-1');
+    expect(workspace.resumeFailureOf('s-1')).toBeNull();
+    expect(workspace.currentSession).not.toBeNull();
+  });
+
+  it('stops a past session the user left while it was resuming', async () => {
+    const { backend, registry, workspace } = await withPast('Fix the build');
+
+    const opening = workspace.openPast('/code/julka', 's-1');
+    workspace.select('/code/julka');
+    await opening;
+    await settled();
+
+    expect(backend.orders).toEqual([{ session: 1, order: { type: 'stop' } }]);
+    expect(registry.sessions.size).toBe(0);
+    expect(workspace.currentSession).toBeNull();
+  });
+
+  it('closes a past session the user only looked at once they go elsewhere', async () => {
+    const { backend, registry, workspace } = await withPast('Fix the build');
+    await workspace.openPast('/code/julka', 's-1');
+
+    workspace.select('/code/julka');
+    await settled();
+
+    expect(backend.orders).toEqual([{ session: 1, order: { type: 'stop' } }]);
+    expect(registry.sessions.size).toBe(0);
+  });
+
+  it('keeps a past session the user wrote in when they go elsewhere', async () => {
+    const { backend, workspace } = await withPast('Fix the build');
+    await workspace.openPast('/code/julka', 's-1');
+    const resumed = workspace.currentSession;
+    if (resumed === null) throw new Error('the session should be open');
+    resumed.draft = 'Go on';
+    await resumed.send();
+
+    workspace.select('/code/julka');
+    await settled();
+
+    expect(backend.orders.map((sent) => sent.order.type)).toEqual(['send_prompt']);
     expect(workspace.sessionsOf('/code/julka')).toEqual([resumed]);
+  });
+
+  it('keeps a past session with an unsent draft when the user goes elsewhere', async () => {
+    const { backend, workspace } = await withPast('Fix the build');
+    await workspace.openPast('/code/julka', 's-1');
+    const resumed = workspace.currentSession;
+    if (resumed === null) throw new Error('the session should be open');
+    resumed.draft = 'Go on';
+
+    workspace.select('/code/julka');
+    await settled();
+
+    expect(backend.orders).toEqual([]);
+    expect(workspace.sessionsOf('/code/julka')).toEqual([resumed]);
+  });
+
+  it('keeps a looked at session open when it cannot be stopped', async () => {
+    const { backend, workspace } = await withPast('Fix the build');
+    await workspace.openPast('/code/julka', 's-1');
+    backend.failure = 'agent not answering';
+
+    workspace.select('/code/julka');
+    await settled();
+
+    expect(workspace.sessionsOf('/code/julka')).toHaveLength(1);
+  });
+
+  it('does not call a resume failed when the left session cannot be stopped', async () => {
+    const { backend, workspace } = await withPast('Fix the build');
+    const opening = workspace.openPast('/code/julka', 's-1');
+    workspace.select('/code/julka');
+    backend.failure = 'agent not answering';
+    await opening;
+
+    expect(workspace.resumeFailureOf('s-1')).toBeNull();
+    expect(workspace.sessionsOf('/code/julka')).toHaveLength(1);
+  });
+
+  it('stops a past session opened twice only once when the user leaves', async () => {
+    const { backend, workspace } = await withPast('Fix the build');
+    const first = workspace.openPast('/code/julka', 's-1');
+    const second = workspace.openPast('/code/julka', 's-1');
+    workspace.select('/code/julka');
+    await Promise.all([first, second]);
+    await settled();
+
+    expect(backend.orders).toEqual([{ session: 1, order: { type: 'stop' } }]);
+  });
+
+  it('shows the resume of a past session missing from the loaded list', async () => {
+    const { workspace } = await withPast('Fix the build');
+
+    const opening = workspace.openPast('/code/julka', 's-unknown');
+
+    expect(workspace.currentPast).toEqual({ id: 's-unknown', title: null, updatedAt: null });
+    await opening;
+  });
+
+  it('opens an already running past session without resuming it again', async () => {
+    const { backend, workspace } = await withPast('Fix the build');
+    const running = await workspace.startClaude('s-1');
+    workspace.select('/code/julka');
+
+    await workspace.openPast('/code/julka', 's-1');
+
+    expect(backend.started).toHaveLength(1);
+    expect(workspace.currentSession).toBe(running);
   });
 
   it('cannot start Claude without a selected project', async () => {

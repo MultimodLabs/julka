@@ -2,7 +2,9 @@
   import Folder from '@lucide/svelte/icons/folder';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Plus from '@lucide/svelte/icons/plus';
-  import X from '@lucide/svelte/icons/x';
+  import Ellipsis from '@lucide/svelte/icons/ellipsis';
+  import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
+  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
   import type { Snippet } from 'svelte';
   import type { Project } from '#lib/bindings.js';
 
@@ -25,6 +27,9 @@
     onAdd: () => void;
     onRemove: (path: string) => void;
   } = $props();
+
+  let removing = $state<Project | null>(null);
+  let confirming = $state(false);
 </script>
 
 <nav class="flex w-56 shrink-0 flex-col gap-1 border-r border-border p-2 text-sm">
@@ -50,22 +55,55 @@
           <span class="truncate">{project.name}</span>
         </button>
         <button
-          class="invisible border-0 bg-transparent p-1 text-muted-foreground group-focus-within:visible group-hover:visible"
+          class="invisible border-0 bg-transparent p-1 text-muted-foreground group-hover:visible group-has-[:focus-visible]:visible"
           title="Start a new session in {project.name}"
           onclick={() => onNewSession(project.path)}
         >
           <Plus class="size-3.5" />
         </button>
-        <button
-          class="invisible border-0 bg-transparent p-1 text-muted-foreground group-focus-within:visible group-hover:visible"
-          title="Remove {project.name} from Julka"
-          onclick={() => onRemove(project.path)}
-        >
-          <X class="size-3.5" />
-        </button>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger
+            class="invisible border-0 bg-transparent p-1 text-muted-foreground group-hover:visible group-has-[:focus-visible]:visible data-[state=open]:visible"
+            title="More actions for {project.name}"
+          >
+            <Ellipsis class="size-3.5" />
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="start" class="text-xs">
+            <DropdownMenu.Item
+              onSelect={() => {
+                removing = project;
+                confirming = true;
+              }}
+            >
+              Remove from Julka…
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
       </li>
       <li>{@render sessions(project.path)}</li>
     {/each}
   </ul>
   <button class="mt-2" onclick={onAdd}>+ Project</button>
 </nav>
+
+<AlertDialog.Root bind:open={confirming}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Remove {removing?.name} from Julka?</AlertDialog.Title>
+      <AlertDialog.Description>
+        Its running sessions are stopped. The folder and Claude's history stay on your disk.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action
+        onclick={() => {
+          if (removing) onRemove(removing.path);
+          confirming = false;
+        }}
+      >
+        Remove
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

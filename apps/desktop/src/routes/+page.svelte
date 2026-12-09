@@ -1,6 +1,6 @@
 <script lang="ts">
   import ProjectList from '#lib/components/projects/ProjectList.svelte';
-  import PastSessionView from '#lib/components/projects/PastSessionView.svelte';
+  import ResumingView from '#lib/components/projects/ResumingView.svelte';
   import ProjectSessions from '#lib/components/projects/ProjectSessions.svelte';
   import ProjectView from '#lib/components/projects/ProjectView.svelte';
   import type { SessionId } from '#lib/bindings.js';
@@ -33,9 +33,9 @@
     return attempt(() => workspace.removeProject(path));
   }
 
-  function startSession(resume: string | null) {
+  function startSession() {
     return attempt(async () => {
-      await workspace.startClaude(resume);
+      await workspace.startClaude();
     });
   }
 
@@ -52,7 +52,7 @@
     onSelect={(path: string) => workspace.select(path)}
     onNewSession={(path: string) => {
       workspace.select(path);
-      void startSession(null);
+      void startSession();
     }}
     onAdd={addProject}
     onRemove={removeProject}
@@ -67,7 +67,9 @@
         selectedPast={workspace.currentPast?.id ?? null}
         onOpen={(session: SessionId) => workspace.openSession(session)}
         onClose={closeSession}
-        onPreview={(session: string) => workspace.previewPast(path, session)}
+        resumingPast={(session: string) => workspace.isResuming(session)}
+        pastFailed={(session: string) => workspace.resumeFailureOf(session) !== null}
+        onOpenPast={(session: string) => void workspace.openPast(path, session)}
       />
     {/snippet}
   </ProjectList>
@@ -77,7 +79,15 @@
     {/if}
     {#if workspace.current && workspace.currentPast}
       {#key workspace.currentPast.id}
-        <PastSessionView past={workspace.currentPast} onResume={startSession} />
+        <ResumingView
+          past={workspace.currentPast}
+          failure={workspace.resumeFailureOf(workspace.currentPast.id)}
+          onRetry={() => {
+            if (workspace.current && workspace.currentPast) {
+              void workspace.openPast(workspace.current.path, workspace.currentPast.id);
+            }
+          }}
+        />
       {/key}
     {:else if workspace.current}
       {#key workspace.currentSession?.id ?? workspace.current.path}
