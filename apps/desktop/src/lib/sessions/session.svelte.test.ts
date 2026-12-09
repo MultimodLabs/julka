@@ -9,6 +9,61 @@ function setup() {
 }
 
 describe('session', () => {
+  it('is a new session until something is asked', () => {
+    const { session } = setup();
+
+    expect(session.title).toBe('New session');
+  });
+
+  it('is titled by its first prompt', async () => {
+    const { session } = setup();
+    session.draft = 'Fix the checkout';
+    await session.send();
+    session.draft = 'And the tests';
+    await session.send();
+
+    expect(session.title).toBe('Fix the checkout');
+  });
+
+  it('keeps the title of the session it resumes', () => {
+    const resumed = new Session(8, '/repo', new FakeBackend(), {
+      id: 's-old',
+      title: 'Fix the build',
+      updatedAt: null
+    });
+
+    expect(resumed.title).toBe('Fix the build');
+    expect(resumed.agentSessionId).toBe('s-old');
+  });
+
+  it('is known by the session it resumed even if the agent names it again', () => {
+    const resumed = new Session(8, '/repo', new FakeBackend(), {
+      id: 's-old',
+      title: null,
+      updatedAt: null
+    });
+
+    resumed.apply({
+      type: 'agent',
+      event: { type: 'session_started', sessionId: 's-renamed', model: '', models: [] }
+    });
+
+    expect(resumed.runs('s-old')).toBe(true);
+    expect(resumed.runs('s-renamed')).toBe(true);
+    expect(resumed.runs('s-other')).toBe(false);
+  });
+
+  it('knows the agent session it runs once the agent says so', () => {
+    const { session } = setup();
+
+    session.apply({
+      type: 'agent',
+      event: { type: 'session_started', sessionId: 's-new', model: 'opus', models: [] }
+    });
+
+    expect(session.agentSessionId).toBe('s-new');
+  });
+
   it('sends a prompt and shows it', async () => {
     const { backend, session } = setup();
     session.draft = '  hello  ';

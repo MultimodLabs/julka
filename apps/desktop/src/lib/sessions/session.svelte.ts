@@ -1,5 +1,5 @@
 import type { Backend } from '#lib/backend/backend.js';
-import type { SessionChange, SessionId, SessionOrder } from '#lib/bindings.js';
+import type { PastSession, SessionChange, SessionId, SessionOrder } from '#lib/bindings.js';
 import {
   applyChange,
   emptyConversation,
@@ -21,8 +21,28 @@ export class Session {
   constructor(
     readonly id: SessionId,
     readonly workingDir: string,
-    private readonly backend: Backend
+    private readonly backend: Backend,
+    private readonly resumed: PastSession | null = null
   ) {}
+
+  get title(): string {
+    return this.resumed?.title ?? this.firstPrompt() ?? 'New session';
+  }
+
+  get agentSessionId(): string | null {
+    return this.conversation.agentSessionId ?? this.resumed?.id ?? null;
+  }
+
+  runs(agentSessionId: string): boolean {
+    return (
+      this.conversation.agentSessionId === agentSessionId || this.resumed?.id === agentSessionId
+    );
+  }
+
+  private firstPrompt(): string | null {
+    const prompt = this.conversation.entries.find((entry) => entry.kind === 'prompt');
+    return prompt?.kind === 'prompt' ? prompt.text : null;
+  }
 
   apply(change: SessionChange): void {
     this.conversation = applyChange(this.conversation, change);

@@ -13,7 +13,7 @@ describe('session registry', () => {
   it('resumes an earlier session of a folder', async () => {
     const { backend, registry } = setup();
 
-    await registry.start('/repo', 's-old');
+    await registry.start('/repo', { id: 's-old', title: 'Fix the build', updatedAt: null });
 
     expect(backend.started).toEqual([{ session: 1, workingDir: '/repo', resume: 's-old' }]);
   });

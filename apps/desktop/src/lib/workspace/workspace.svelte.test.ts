@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FakeBackend } from '#lib/backend/fake-backend.js';
+import type { PastSession } from '#lib/bindings.js';
 import { FakeProjectStore } from '#lib/backend/fake-project-store.js';
 import { SessionRegistry } from '#lib/sessions/registry.svelte.js';
 import { Workspace } from './workspace.svelte.js';
@@ -11,6 +12,10 @@ function setup() {
   const registry = new SessionRegistry(backend, () => ++next);
   const workspace = new Workspace(registry, store);
   return { backend, registry, store, workspace };
+}
+
+function settled(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 describe('workspace', () => {
@@ -80,7 +85,7 @@ describe('workspace', () => {
     await workspace.removeProject('/code/julka');
 
     expect(backend.orders).toEqual([{ session: 1, order: { type: 'stop' } }]);
-    expect(workspace.sessionOf('/code/julka')).toBeNull();
+    expect(workspace.sessionsOf('/code/julka')).toEqual([]);
     expect(registry.sessions.size).toBe(0);
   });
 
@@ -141,7 +146,8 @@ describe('workspace', () => {
     const session = await workspace.startClaude();
 
     expect(backend.started).toEqual([{ session: 1, workingDir: '/code/julka', resume: null }]);
-    expect(workspace.sessionOf('/code/julka')).toBe(session);
+    expect(workspace.sessionsOf('/code/julka')).toEqual([session]);
+    expect(workspace.currentSession).toBe(session);
   });
 
   it('resumes an earlier session of the selected project', async () => {
@@ -151,48 +157,6 @@ describe('workspace', () => {
     await workspace.startClaude('s-old');
 
     expect(backend.started).toEqual([{ session: 1, workingDir: '/code/julka', resume: 's-old' }]);
-  });
-
-  it('lists the past sessions of the selected project', async () => {
-    const { backend, workspace } = setup();
-    await workspace.addProject('/code/julka');
-    backend.pastSessions = [{ id: 's-old', title: 'Fix the build', updatedAt: null }];
-
-    const sessions = await workspace.pastSessions();
-
-    expect(sessions).toEqual(backend.pastSessions);
-    expect(backend.listed).toEqual(['/code/julka']);
-  });
-
-  it('has no past sessions without a selected project', async () => {
-    const { backend, workspace } = setup();
-
-    expect(await workspace.pastSessions()).toEqual([]);
-    expect(backend.listed).toEqual([]);
-  });
-
-  it('keeps one session per project', async () => {
-    const { workspace } = setup();
-    await workspace.addProject('/code/julka');
-    const julka = await workspace.startClaude();
-    await workspace.addProject('/code/sylius');
-    const sylius = await workspace.startClaude();
-
-    expect(workspace.sessionOf('/code/julka')).toBe(julka);
-    expect(workspace.sessionOf('/code/sylius')).toBe(sylius);
-  });
-
-  it('starts Claude again in a project whose session has ended', async () => {
-    const { backend, registry, workspace } = setup();
-    await registry.connect();
-    await workspace.addProject('/code/julka');
-    const first = await workspace.startClaude();
-    backend.publish({ session: first.id, change: { type: 'ended', errorOutput: [] } });
-
-    const second = await workspace.startClaude();
-
-    expect(workspace.sessionOf('/code/julka')).toBe(second);
-    expect(registry.sessions.has(first.id)).toBe(false);
   });
 
   it('stops Claude when its project was removed while it was starting', async () => {
@@ -205,14 +169,304 @@ describe('workspace', () => {
     await expect(starting).rejects.toThrow('The project was removed while Claude was starting');
     expect(backend.orders).toEqual([{ session: 1, order: { type: 'stop' } }]);
     expect(registry.sessions.size).toBe(0);
-    expect(workspace.sessionOf('/code/julka')).toBeNull();
+    expect(workspace.sessionsOf('/code/julka')).toEqual([]);
   });
 
   it('has no session for a project where Claude never started', async () => {
     const { workspace } = setup();
     await workspace.addProject('/code/julka');
 
-    expect(workspace.sessionOf('/code/julka')).toBeNull();
+    expect(workspace.sessionsOf('/code/julka')).toEqual([]);
+    expect(workspace.currentSession).toBeNull();
+  });
+
+  it('runs several sessions in a project at once', async () => {
+    const { registry, workspace } = setup();
+    await workspace.addProject('/code/julka');
+
+    const first = await workspace.startClaude();
+    const second = await workspace.startClaude();
+
+    expect(workspace.sessionsOf('/code/julka')).toEqual([first, second]);
+    expect(registry.sessions.size).toBe(2);
+    expect(workspace.currentSession).toBe(second);
+  });
+
+  it('opens a session the user picks', async () => {
+    const { workspace } = setup();
+    await workspace.addProject('/code/julka');
+    const first = await workspace.startClaude();
+    await workspace.addProject('/code/sylius');
+    await workspace.startClaude();
+
+    workspace.openSession(first.id);
+
+    expect(workspace.currentSession).toBe(first);
+    expect(workspace.current?.path).toBe('/code/julka');
+  });
+
+  it('shows the last open session of a project when it is selected again', async () => {
+    const { workspace } = setup();
+    await workspace.addProject('/code/julka');
+    const julka = await workspace.startClaude();
+    await workspace.addProject('/code/sylius');
+
+    workspace.select('/code/julka');
+
+    expect(workspace.currentSession).toBe(julka);
+  });
+
+  it('shows the start of a project without open sessions', async () => {
+    const { workspace } = setup();
+    await workspace.addProject('/code/julka');
+    await workspace.startClaude();
+    await workspace.addProject('/code/sylius');
+
+    expect(workspace.currentSession).toBeNull();
+  });
+
+  it('closes a session by stopping it and forgetting it', async () => {
+    const { backend, registry, workspace } = setup();
+    await workspace.addProject('/code/julka');
+    const session = await workspace.startClaude();
+
+    await workspace.closeSession(session.id);
+
+    expect(backend.orders).toEqual([{ session: 1, order: { type: 'stop' } }]);
+    expect(workspace.sessionsOf('/code/julka')).toEqual([]);
+    expect(registry.sessions.size).toBe(0);
+    expect(workspace.currentSession).toBeNull();
+  });
+
+  it('closes a session that has ended without stopping it', async () => {
+    const { backend, registry, workspace } = setup();
+    await registry.connect();
+    await workspace.addProject('/code/julka');
+    const session = await workspace.startClaude();
+    backend.publish({ session: session.id, change: { type: 'ended', errorOutput: [] } });
+
+    await workspace.closeSession(session.id);
+
+    expect(backend.orders).toEqual([]);
+    expect(workspace.sessionsOf('/code/julka')).toEqual([]);
+  });
+
+  it('loads the past sessions of a project when it is added', async () => {
+    const { backend, workspace } = setup();
+    backend.pastSessions = [{ id: 's-old', title: 'Fix the build', updatedAt: null }];
+
+    await workspace.addProject('/code/julka');
+    await settled();
+
+    expect(workspace.pastSessionsOf('/code/julka')).toEqual(backend.pastSessions);
+    expect(backend.listed).toEqual(['/code/julka']);
+  });
+
+  it('loads the past sessions again when a project is selected', async () => {
+    const { backend, workspace } = setup();
+    await workspace.addProject('/code/julka');
+    await workspace.addProject('/code/sylius');
+
+    workspace.select('/code/julka');
+    await settled();
+
+    expect(backend.listed).toEqual(['/code/julka', '/code/sylius', '/code/julka']);
+  });
+
+  it('has no past sessions before they are loaded', () => {
+    const { workspace } = setup();
+
+    expect(workspace.pastSessionsOf('/code/julka')).toBeNull();
+  });
+
+  it('keeps why the past sessions could not be loaded', async () => {
+    const { backend, workspace } = setup();
+    await workspace.addProject('/code/julka');
+    backend.failure = 'npx not found';
+
+    await workspace.refreshPast('/code/julka');
+
+    expect(workspace.pastFailureOf('/code/julka')).toBe('npx not found');
+  });
+
+  it('leaves out the past sessions already open', async () => {
+    const { backend, workspace } = setup();
+    await workspace.addProject('/code/julka');
+    await settled();
+    backend.pastSessions = [
+      { id: 's-old', title: 'Fix the build', updatedAt: null },
+      { id: 's-older', title: 'Add tests', updatedAt: null }
+    ];
+    await workspace.refreshPast('/code/julka');
+
+    await workspace.startClaude('s-old');
+
+    expect(workspace.pastSessionsOf('/code/julka')).toEqual([backend.pastSessions[1]]);
+  });
+
+  it('opens a past session already open instead of resuming it twice', async () => {
+    const { backend, workspace } = setup();
+    await workspace.addProject('/code/julka');
+    const resumed = await workspace.startClaude('s-old');
+    await workspace.startClaude();
+
+    const again = await workspace.startClaude('s-old');
+
+    expect(again).toBe(resumed);
+    expect(workspace.currentSession).toBe(resumed);
+    expect(backend.started).toHaveLength(2);
+  });
+
+  it('resumes a past session only once when it is asked twice at once', async () => {
+    const { backend, workspace } = setup();
+    await workspace.addProject('/code/julka');
+
+    const [first, second] = await Promise.all([
+      workspace.startClaude('s-old'),
+      workspace.startClaude('s-old')
+    ]);
+
+    expect(first).toBe(second);
+    expect(backend.started).toHaveLength(1);
+  });
+
+  it('starts an ended session again where it stopped', async () => {
+    const { backend, registry, workspace } = setup();
+    await registry.connect();
+    await workspace.addProject('/code/julka');
+    const ended = await workspace.startClaude();
+    ended.draft = 'Fix the checkout';
+    await ended.send();
+    backend.publish({
+      session: ended.id,
+      change: {
+        type: 'agent',
+        event: { type: 'session_started', sessionId: 's-1', model: '', models: [] }
+      }
+    });
+    backend.publish({ session: ended.id, change: { type: 'ended', errorOutput: [] } });
+
+    const again = await workspace.restart(ended.id);
+
+    expect(backend.started.at(-1)).toEqual({
+      session: 2,
+      workingDir: '/code/julka',
+      resume: 's-1'
+    });
+    expect(again.title).toBe('Fix the checkout');
+    expect(workspace.sessionsOf('/code/julka')).toEqual([again]);
+    expect(registry.sessions.has(ended.id)).toBe(false);
+    expect(workspace.currentSession).toBe(again);
+  });
+
+  it('stays on the project the user went to while a session was starting', async () => {
+    const { workspace } = setup();
+    await workspace.addProject('/code/sylius');
+    await workspace.addProject('/code/julka');
+
+    const starting = workspace.startClaude();
+    workspace.select('/code/sylius');
+    const session = await starting;
+
+    expect(workspace.current?.path).toBe('/code/sylius');
+    expect(workspace.sessionsOf('/code/julka')).toEqual([session]);
+  });
+
+  it('comes back to the session the user was looking at', async () => {
+    const { workspace } = setup();
+    await workspace.addProject('/code/julka');
+    const first = await workspace.startClaude();
+    await workspace.startClaude();
+    workspace.openSession(first.id);
+    await workspace.addProject('/code/sylius');
+
+    workspace.select('/code/julka');
+
+    expect(workspace.currentSession).toBe(first);
+  });
+
+  it('keeps the session in view when its project is selected again', async () => {
+    const { workspace } = setup();
+    await workspace.addProject('/code/julka');
+    const first = await workspace.startClaude();
+    await workspace.startClaude();
+    workspace.openSession(first.id);
+
+    workspace.select('/code/julka');
+
+    expect(workspace.currentSession).toBe(first);
+  });
+
+  it('forgets the sessions it could stop when a project cannot be removed', async () => {
+    const { backend, registry, workspace } = setup();
+    await workspace.addProject('/code/julka');
+    const stopped = await workspace.startClaude();
+    const stuck = await workspace.startClaude();
+    backend.failingOrders = [stuck.id];
+
+    await expect(workspace.removeProject('/code/julka')).rejects.toThrow();
+
+    expect(registry.sessions.has(stopped.id)).toBe(false);
+    expect(workspace.sessionsOf('/code/julka')).toEqual([stuck]);
+    expect(workspace.projects.map((project) => project.path)).toEqual(['/code/julka']);
+  });
+
+  it('does not open a session closed while it was starting', async () => {
+    const { workspace } = setup();
+    await workspace.addProject('/code/julka');
+
+    const starting = workspace.startClaude();
+    await workspace.closeSession(1);
+
+    await expect(starting).rejects.toThrow('The session was closed while Claude was starting');
+    expect(workspace.sessionsOf('/code/julka')).toEqual([]);
+    expect(workspace.currentSession).toBeNull();
+  });
+
+  it('shows another open session when the one in view was stopped by a failed removal', async () => {
+    const { backend, workspace } = setup();
+    await workspace.addProject('/code/julka');
+    const stuck = await workspace.startClaude();
+    const stopped = await workspace.startClaude();
+    backend.failingOrders = [stuck.id];
+    workspace.openSession(stopped.id);
+
+    await expect(workspace.removeProject('/code/julka')).rejects.toThrow();
+
+    expect(workspace.currentSession).toBe(stuck);
+  });
+
+  it('keeps the newest list of past sessions when answers arrive out of order', async () => {
+    const { backend, workspace } = setup();
+    await workspace.addProject('/code/julka');
+    await settled();
+    const answers: ((sessions: PastSession[]) => void)[] = [];
+    backend.listSessions = () => new Promise((resolve) => answers.push(resolve));
+
+    const older = workspace.refreshPast('/code/julka');
+    const newer = workspace.refreshPast('/code/julka');
+    answers[1]([{ id: 's-new', title: null, updatedAt: null }]);
+    answers[0]([{ id: 's-stale', title: null, updatedAt: null }]);
+    await Promise.all([older, newer]);
+
+    expect(workspace.pastSessionsOf('/code/julka')).toEqual([
+      { id: 's-new', title: null, updatedAt: null }
+    ]);
+  });
+
+  it('drops past sessions that arrive for a project already removed', async () => {
+    const { backend, workspace } = setup();
+    await workspace.addProject('/code/julka');
+    await settled();
+    let answer: (sessions: PastSession[]) => void = () => {};
+    backend.listSessions = () => new Promise((resolve) => (answer = resolve));
+
+    const loading = workspace.refreshPast('/code/julka');
+    await workspace.removeProject('/code/julka');
+    answer([{ id: 's-old', title: null, updatedAt: null }]);
+    await loading;
+
+    expect(workspace.pastSessionsOf('/code/julka')).toBeNull();
   });
 
   it('cannot start Claude without a selected project', async () => {

@@ -20,8 +20,13 @@ export class FakeBackend implements Backend {
     return this.pastSessions;
   }
 
+  failingOrders: SessionId[] = [];
+
   orderSession(session: SessionId, order: SessionOrder): Promise<void> {
     this.orders.push({ session, order });
+    if (this.failingOrders.includes(session)) {
+      return Promise.reject(new Error(`session ${session} cannot be stopped`));
+    }
     return this.settle();
   }
 

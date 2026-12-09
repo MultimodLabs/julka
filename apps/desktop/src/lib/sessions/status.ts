@@ -43,3 +43,16 @@ export function needsAttention(conversation: Conversation): boolean {
 function hasPendingPermission(conversation: Conversation): boolean {
   return conversation.entries.some((entry) => permissionOf(entry)?.status === 'pending');
 }
+
+const URGENCY: readonly SessionStatus[] = [
+  'failed',
+  'waiting',
+  'working',
+  'starting',
+  'idle',
+  'ended'
+];
+
+export function summaryOf(statuses: readonly SessionStatus[]): SessionStatus | null {
+  return URGENCY.find((status) => statuses.includes(status)) ?? null;
+}
