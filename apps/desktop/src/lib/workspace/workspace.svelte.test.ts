@@ -84,6 +84,46 @@ describe('workspace', () => {
     expect(registry.sessions.size).toBe(0);
   });
 
+  it('keeps a project whose Claude could not be stopped', async () => {
+    const { backend, registry, store, workspace } = setup();
+    await workspace.addProject('/code/julka');
+    const session = await workspace.startClaude();
+    backend.failure = 'no running session with id 1';
+
+    await expect(workspace.removeProject('/code/julka')).rejects.toThrow(
+      'no running session with id 1'
+    );
+    expect(workspace.projects.map((project) => project.path)).toEqual(['/code/julka']);
+    expect(store.saved).toHaveLength(1);
+    expect(registry.sessions.get(session.id)).toBe(session);
+  });
+
+  it('removes a project whose Claude has already ended', async () => {
+    const { backend, registry, workspace } = setup();
+    await registry.connect();
+    await workspace.addProject('/code/julka');
+    const session = await workspace.startClaude();
+    backend.publish({ session: session.id, change: { type: 'ended', errorOutput: [] } });
+    backend.failure = 'no running session with id 1';
+
+    await workspace.removeProject('/code/julka');
+
+    expect(workspace.projects).toEqual([]);
+    expect(registry.sessions.size).toBe(0);
+  });
+
+  it('keeps following Claude when it cannot be stopped after its project was removed', async () => {
+    const { backend, registry, workspace } = setup();
+    await workspace.addProject('/code/julka');
+
+    const starting = workspace.startClaude();
+    backend.failure = 'busy';
+    await workspace.removeProject('/code/julka');
+
+    await expect(starting).rejects.toThrow('busy');
+    expect(registry.sessions.size).toBe(1);
+  });
+
   it('keeps the selection when another project is removed', async () => {
     const { workspace } = setup();
     await workspace.addProject('/code/sylius');

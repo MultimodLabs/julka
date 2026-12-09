@@ -140,6 +140,14 @@ describe('session', () => {
     expect(session.conversation.entries[0]).toMatchObject({ status: 'pending' });
   });
 
+  it('tells whether the agent could be stopped', async () => {
+    const { backend, session } = setup();
+
+    expect(await session.stop()).toBe(true);
+    backend.failure = 'busy';
+    expect(await session.stop()).toBe(false);
+  });
+
   it('derives its status from what the agent reports', () => {
     const { session } = setup();
 
