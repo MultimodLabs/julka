@@ -28,6 +28,7 @@ describe('session', () => {
   it('keeps the title of the session it resumes', () => {
     const resumed = new Session(8, '/repo', new FakeBackend(), {
       id: 's-old',
+      cwd: '/repo',
       title: 'Fix the build',
       updatedAt: null
     });
@@ -39,6 +40,7 @@ describe('session', () => {
   it('is known by the session it resumed even if the agent names it again', () => {
     const resumed = new Session(8, '/repo', new FakeBackend(), {
       id: 's-old',
+      cwd: '/repo',
       title: null,
       updatedAt: null
     });

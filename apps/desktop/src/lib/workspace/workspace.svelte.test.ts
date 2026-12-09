@@ -255,7 +255,9 @@ describe('workspace', () => {
 
   it('loads the past sessions of a project when it is added', async () => {
     const { backend, workspace } = setup();
-    backend.pastSessions = [{ id: 's-old', title: 'Fix the build', updatedAt: null }];
+    backend.pastSessions = [
+      { id: 's-old', cwd: '/code/julka', title: 'Fix the build', updatedAt: null }
+    ];
 
     await workspace.addProject('/code/julka');
     await settled();
@@ -325,9 +327,9 @@ describe('workspace', () => {
   it('keeps the order of past sessions when the agent dates them again', async () => {
     const { backend, workspace } = await withPast('Fix the build', 'Add tests', 'Bump deps');
     backend.pastSessions = [
-      { id: 's-3', title: 'Bump deps', updatedAt: '2026-12-10T12:00:00Z' },
-      { id: 's-1', title: 'Fix the build', updatedAt: null },
-      { id: 's-2', title: 'Add tests', updatedAt: null }
+      { id: 's-3', cwd: '/code/julka', title: 'Bump deps', updatedAt: '2026-12-10T12:00:00Z' },
+      { id: 's-1', cwd: '/code/julka', title: 'Fix the build', updatedAt: null },
+      { id: 's-2', cwd: '/code/julka', title: 'Add tests', updatedAt: null }
     ];
 
     await workspace.refreshPast('/code/julka');
@@ -339,8 +341,8 @@ describe('workspace', () => {
   it('adds past sessions it did not know above the others and drops the ones gone', async () => {
     const { backend, workspace } = await withPast('Fix the build', 'Add tests');
     backend.pastSessions = [
-      { id: 's-new', title: 'Write docs', updatedAt: null },
-      { id: 's-2', title: 'Add tests', updatedAt: null }
+      { id: 's-new', cwd: '/code/julka', title: 'Write docs', updatedAt: null },
+      { id: 's-2', cwd: '/code/julka', title: 'Add tests', updatedAt: null }
     ];
 
     await workspace.refreshPast('/code/julka');
@@ -473,12 +475,12 @@ describe('workspace', () => {
 
     const older = workspace.refreshPast('/code/julka');
     const newer = workspace.refreshPast('/code/julka');
-    answers[1]([{ id: 's-new', title: null, updatedAt: null }]);
-    answers[0]([{ id: 's-stale', title: null, updatedAt: null }]);
+    answers[1]([{ id: 's-new', cwd: '/code/julka', title: null, updatedAt: null }]);
+    answers[0]([{ id: 's-stale', cwd: '/code/julka', title: null, updatedAt: null }]);
     await Promise.all([older, newer]);
 
     expect(workspace.pastSessionsOf('/code/julka')).toEqual([
-      { id: 's-new', title: null, updatedAt: null }
+      { id: 's-new', cwd: '/code/julka', title: null, updatedAt: null }
     ]);
   });
 
@@ -491,7 +493,7 @@ describe('workspace', () => {
 
     const loading = workspace.refreshPast('/code/julka');
     await workspace.removeProject('/code/julka');
-    answer([{ id: 's-old', title: null, updatedAt: null }]);
+    answer([{ id: 's-old', cwd: '/code/julka', title: null, updatedAt: null }]);
     await loading;
 
     expect(workspace.pastSessionsOf('/code/julka')).toBeNull();
@@ -521,6 +523,7 @@ describe('workspace', () => {
     const fixture = setup();
     fixture.backend.pastSessions = titles.map((title, index) => ({
       id: `s-${index + 1}`,
+      cwd: '/code/julka',
       title,
       updatedAt: null
     }));
@@ -536,6 +539,22 @@ describe('workspace', () => {
 
     expect(backend.started).toEqual([{ session: 1, workingDir: '/code/julka', resume: 's-1' }]);
     expect(workspace.currentSession?.title).toBe('Fix the build');
+  });
+
+  it('resumes a past session in the worktree it ran in', async () => {
+    const { backend, workspace } = setup();
+    backend.pastSessions = [
+      { id: 's-wt', cwd: '/code/julka/worktrees/56064', title: 'Fix checkout', updatedAt: null }
+    ];
+    await workspace.addProject('/code/julka');
+    await settled();
+
+    await workspace.openPast('/code/julka', 's-wt');
+
+    expect(backend.started).toEqual([
+      { session: 1, workingDir: '/code/julka/worktrees/56064', resume: 's-wt' }
+    ]);
+    expect(workspace.sessionsOf('/code/julka')).toHaveLength(1);
   });
 
   it('shows a past session as resuming until its agent answers', async () => {
@@ -654,7 +673,12 @@ describe('workspace', () => {
 
     const opening = workspace.openPast('/code/julka', 's-unknown');
 
-    expect(workspace.currentPast).toEqual({ id: 's-unknown', title: null, updatedAt: null });
+    expect(workspace.currentPast).toEqual({
+      id: 's-unknown',
+      cwd: '/code/julka',
+      title: null,
+      updatedAt: null
+    });
     await opening;
   });
 

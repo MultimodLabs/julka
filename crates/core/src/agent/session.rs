@@ -78,6 +78,7 @@ pub enum SessionChange {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PastSession {
     pub id: String,
+    pub cwd: String,
     pub title: Option<String>,
     pub updated_at: Option<String>,
 }

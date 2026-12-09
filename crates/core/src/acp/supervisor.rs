@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -74,9 +74,9 @@ impl<L: AgentLauncher> Supervisor<L> {
     pub async fn list_sessions(
         &self,
         command: &CommandSpec,
-        cwd: &Path,
+        folders: &[PathBuf],
     ) -> Result<Vec<PastSession>, ListError> {
-        list_sessions(&self.launcher, command, cwd, self.open_timeout).await
+        list_sessions(&self.launcher, command, folders, self.open_timeout).await
     }
 
     pub fn order(&self, session: SessionId, order: SessionOrder) -> Result<(), UnknownSession> {
@@ -960,11 +960,27 @@ mod tests {
     }
 
     fn past(id: &str, title: Option<&str>) -> PastSession {
+        past_in("/repo", id, title)
+    }
+
+    fn past_in(cwd: &str, id: &str, title: Option<&str>) -> PastSession {
         PastSession {
             id: id.into(),
+            cwd: cwd.into(),
             title: title.map(str::to_owned),
             updated_at: Some("2026-12-01T10:00:00Z".into()),
         }
+    }
+
+    fn worktree_past(cwd: &str, id: &str) -> PastSession {
+        PastSession {
+            updated_at: Some("2026-12-05T10:00:00Z".into()),
+            ..past_in(cwd, id, None)
+        }
+    }
+
+    fn repo() -> Vec<PathBuf> {
+        vec!["/repo".into()]
     }
 
     #[tokio::test]
@@ -975,7 +991,7 @@ mod tests {
 
         let sessions = bench
             .supervisor
-            .list_sessions(&command(), Path::new("/repo"))
+            .list_sessions(&command(), &repo())
             .await
             .unwrap();
 
@@ -998,14 +1014,92 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_past_sessions_of_several_folders_are_listed_with_one_agent() {
+        let bench = Bench::new();
+        let agent = FakeAgent::listing_sessions();
+        bench.launcher.prepare(agent.clone());
+        let folders: Vec<PathBuf> = vec!["/repo/worktrees/56064".into(), "/shop-review".into()];
+
+        let sessions = bench
+            .supervisor
+            .list_sessions(&command(), &folders)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            sessions,
+            [
+                worktree_past("/repo/worktrees/56064", "s-56064"),
+                worktree_past("/shop-review", "s-shop-review"),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_session_listed_for_several_folders_is_kept_once() {
+        let bench = Bench::new();
+        bench.launcher.prepare(FakeAgent::listing_sessions());
+        let folders: Vec<PathBuf> = vec!["/shop".into(), "/shop".into()];
+
+        let sessions = bench
+            .supervisor
+            .list_sessions(&command(), &folders)
+            .await
+            .unwrap();
+
+        assert_eq!(sessions, [worktree_past("/shop", "s-shop")]);
+    }
+
+    #[tokio::test]
+    async fn the_past_sessions_of_several_folders_come_newest_first() {
+        let bench = Bench::new();
+        bench.launcher.prepare(FakeAgent::listing_sessions());
+        let folders: Vec<PathBuf> = vec!["/repo".into(), "/wt".into()];
+
+        let sessions = bench
+            .supervisor
+            .list_sessions(&command(), &folders)
+            .await
+            .unwrap();
+
+        assert_eq!(sessions[0], worktree_past("/wt", "s-wt"));
+        assert_eq!(sessions.len(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_folder_the_agent_cannot_list_is_skipped() {
+        let bench = Bench::with_open_timeout(Duration::from_millis(200));
+        bench.launcher.prepare(FakeAgent::listing_sessions());
+        let folders: Vec<PathBuf> = vec!["/shop".into(), "/broken".into(), "/slow".into()];
+
+        let sessions = bench
+            .supervisor
+            .list_sessions(&command(), &folders)
+            .await
+            .unwrap();
+
+        assert_eq!(sessions, [worktree_past("/shop", "s-shop")]);
+    }
+
+    #[tokio::test]
+    async fn each_folder_has_its_own_answer_time() {
+        let bench = Bench::with_open_timeout(Duration::from_millis(200));
+        bench.launcher.prepare(FakeAgent::listing_sessions());
+        let folders: Vec<PathBuf> = ["a", "b", "c", "d"]
+            .map(|name| PathBuf::from("/lagging").join(name))
+            .into();
+
+        let listed = bench.supervisor.list_sessions(&command(), &folders).await;
+
+        assert_eq!(listed.unwrap().len(), 4);
+    }
+
+    #[tokio::test]
     async fn an_agent_that_cannot_list_sessions_says_so() {
         let bench = Bench::new();
         let log = bench.launcher.prepare(FakeAgent::default());
 
-        let listed = bench
-            .supervisor
-            .list_sessions(&command(), Path::new("/repo"))
-            .await;
+        let listed = bench.supervisor.list_sessions(&command(), &repo()).await;
 
         assert!(matches!(listed, Err(ListError::CannotList)));
         assert!(log.lock().unwrap().stopped);
@@ -1016,10 +1110,7 @@ mod tests {
         let bench = Bench::new();
         bench.launcher.prepare(FakeAgent::refusing_to_list());
 
-        let listed = bench
-            .supervisor
-            .list_sessions(&command(), Path::new("/repo"))
-            .await;
+        let listed = bench.supervisor.list_sessions(&command(), &repo()).await;
 
         assert!(matches!(listed, Err(ListError::Agent(_))));
     }
@@ -1028,10 +1119,7 @@ mod tests {
     async fn an_agent_that_cannot_launch_lists_nothing() {
         let bench = Bench::new();
 
-        let listed = bench
-            .supervisor
-            .list_sessions(&command(), Path::new("/repo"))
-            .await;
+        let listed = bench.supervisor.list_sessions(&command(), &repo()).await;
 
         assert!(matches!(listed, Err(ListError::Launch(_))));
     }
@@ -1041,10 +1129,7 @@ mod tests {
         let bench = Bench::with_open_timeout(Duration::from_millis(50));
         bench.launcher.prepare(FakeAgent::silent());
 
-        let listed = bench
-            .supervisor
-            .list_sessions(&command(), Path::new("/repo"))
-            .await;
+        let listed = bench.supervisor.list_sessions(&command(), &repo()).await;
 
         assert!(matches!(listed, Err(ListError::TimedOut)));
     }

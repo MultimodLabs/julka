@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::future::pending;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -330,10 +330,21 @@ impl FakeAgent {
                 async move |request: ListSessionsRequest, responder, _client| {
                     let cwd = request.cwd.unwrap_or_default();
                     on_list.saw(Seen::List(cwd.clone(), request.cursor.clone()));
-                    if on_list.refuses_listing {
+                    if on_list.refuses_listing || cwd == Path::new("/broken") {
                         return responder.respond_with_error(Error::internal_error());
                     }
+                    if cwd == Path::new("/slow") {
+                        pending::<()>().await;
+                    }
+                    if cwd.starts_with("/lagging") {
+                        tokio::time::sleep(Duration::from_millis(80)).await;
+                    }
+                    let folder = cwd.file_name().unwrap_or_default().to_string_lossy();
                     let page = match request.cursor.as_deref() {
+                        None if cwd != Path::new("/repo") => ListSessionsResponse::new(vec![
+                            past_session(&format!("s-{folder}"), &cwd, None)
+                                .updated_at("2026-12-05T10:00:00Z".to_owned()),
+                        ]),
                         None => ListSessionsResponse::new(vec![
                             past_session("s-new", &cwd, Some("Fix the build")),
                             past_session("s-old", &cwd, None),
