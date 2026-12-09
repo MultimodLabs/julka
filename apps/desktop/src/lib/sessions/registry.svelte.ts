@@ -1,6 +1,6 @@
 import { SvelteMap } from 'svelte/reactivity';
 import type { Backend } from '#lib/backend/backend.js';
-import type { PastSession, SessionId, SessionUpdate } from '#lib/bindings.js';
+import type { PastSession, ProjectHistory, SessionId, SessionUpdate } from '#lib/bindings.js';
 import { Session } from './session.svelte.js';
 import { needsAttention } from './status.js';
 
@@ -38,7 +38,7 @@ export class SessionRegistry {
     return session;
   }
 
-  listPast(workingDir: string): Promise<PastSession[]> {
+  listPast(workingDir: string): Promise<ProjectHistory> {
     return this.backend.listSessions(workingDir);
   }
 

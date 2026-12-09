@@ -7,7 +7,7 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	startSession: (session: SessionId, workingDir: string, resume: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_session", { session, workingDir, resume }, options),
-	listSessions: (workingDir: string, options?: InvokeOptions) => __TAURI_INVOKE<PastSession[]>("list_sessions", { workingDir }, options),
+	listSessions: (workingDir: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectHistory>("list_sessions", { workingDir }, options),
 	orderSession: (session: SessionId, order: SessionOrder, options?: InvokeOptions) => __TAURI_INVOKE<null>("order_session", { session, order }, options),
 	listProjects: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("list_projects", undefined, options),
 	addProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("add_project", { path }, options),
@@ -45,6 +45,11 @@ export type Project = {
 	name: string,
 };
 
+export type ProjectHistory = {
+	worktrees: Worktree[],
+	sessions: PastSession[],
+};
+
 export type PromptOutcome = { type: "completed" } | { type: "cancelled" } | { type: "failed"; reason: FailureReason; message: string | null };
 
 export type QuotaPeriod = { type: "five_hours" } | { type: "seven_days" } | { type: "other"; detail: string };
@@ -70,6 +75,12 @@ export type SessionUpdate = {
 };
 
 export type SessionUpdated = SessionUpdate;
+
+export type Worktree = {
+	path: string,
+	branch: string | null,
+	main: boolean,
+};
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

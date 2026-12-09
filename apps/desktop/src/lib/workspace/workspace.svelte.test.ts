@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FakeBackend } from '#lib/backend/fake-backend.js';
-import type { PastSession } from '#lib/bindings.js';
+import type { ProjectHistory } from '#lib/bindings.js';
 import { FakeProjectStore } from '#lib/backend/fake-project-store.js';
 import { SessionRegistry } from '#lib/sessions/registry.svelte.js';
 import { Workspace } from './workspace.svelte.js';
@@ -350,6 +350,92 @@ describe('workspace', () => {
     expect(rowsOf(workspace)).toEqual(['past s-new', 'past s-2']);
   });
 
+  it('groups the sessions of each worktree under it, the project folder first', async () => {
+    const { backend, workspace } = setup();
+    const worktree = { path: '/code/julka/worktrees/56064', branch: 'fix/checkout', main: false };
+    backend.worktrees = [{ path: '/code/julka', branch: 'release', main: true }, worktree];
+    backend.pastSessions = [
+      { id: 's-wt', cwd: worktree.path, title: 'Fix checkout', updatedAt: null },
+      { id: 's-main', cwd: '/code/julka/', title: 'Bump deps', updatedAt: null }
+    ];
+    await workspace.addProject('/code/julka');
+    await settled();
+    await workspace.openPast('/code/julka', 's-wt');
+
+    const groups = workspace.groupsOf('/code/julka');
+
+    expect(groups.map(({ folder, name, head }) => ({ folder, name, head }))).toEqual([
+      { folder: null, name: 'julka', head: 'release' },
+      { folder: worktree.path, name: '56064', head: 'fix/checkout' }
+    ]);
+    expect(groups.map((group) => group.rows.map((row) => row.kind))).toEqual([['past'], ['open']]);
+  });
+
+  it('keeps every session in the project group when it has no worktree sessions', async () => {
+    const { workspace } = await withPast('Fix the build', 'Add tests');
+
+    const groups = workspace.groupsOf('/code/julka');
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].rows).toEqual(workspace.rowsOf('/code/julka'));
+  });
+
+  it('puts the sessions of a project that is itself a worktree first', async () => {
+    const { backend, workspace } = setup();
+    backend.worktrees = [
+      { path: '/code/julka', branch: 'release', main: true },
+      { path: '/code/julka-wt', branch: 'feature', main: false }
+    ];
+    backend.pastSessions = [
+      { id: 's-main', cwd: '/code/julka', title: null, updatedAt: null },
+      { id: 's-here', cwd: '/code/julka-wt', title: null, updatedAt: null }
+    ];
+    await workspace.addProject('/code/julka-wt');
+    await settled();
+
+    const groups = workspace.groupsOf('/code/julka-wt');
+
+    expect(groups.map(({ folder, head }) => ({ folder, head }))).toEqual([
+      { folder: null, head: 'feature' },
+      { folder: '/code/julka', head: 'release' }
+    ]);
+    expect(groups[0].rows).toEqual([{ kind: 'past', past: backend.pastSessions[1] }]);
+  });
+
+  it('shows a detached worktree as detached and an unknown one without a head', async () => {
+    const { backend, workspace } = setup();
+    backend.worktrees = [{ path: '/code/julka/worktrees/review', branch: null, main: false }];
+    backend.pastSessions = [
+      { id: 's-review', cwd: '/code/julka/worktrees/review', title: null, updatedAt: null },
+      { id: 's-gone', cwd: '/code/julka/worktrees/old', title: null, updatedAt: null }
+    ];
+    await workspace.addProject('/code/julka');
+    await settled();
+
+    expect(workspace.groupsOf('/code/julka').map(({ name, head }) => ({ name, head }))).toEqual([
+      { name: 'julka', head: null },
+      { name: 'review', head: 'detached' },
+      { name: 'old', head: null }
+    ]);
+  });
+
+  it('shows only the open sessions of a project that is not selected', async () => {
+    const { workspace } = await withPast('Fix the build');
+    const session = await workspace.startClaude();
+    await workspace.addProject('/code/sylius');
+
+    expect(workspace.groupsOf('/code/julka')[0].rows).toEqual([{ kind: 'open', session }]);
+  });
+
+  it('hides the past sessions when they could not be loaded again', async () => {
+    const { backend, workspace } = await withPast('Fix the build');
+    backend.listSessions = () => Promise.reject(new Error('npx not found'));
+
+    await workspace.refreshPast('/code/julka');
+
+    expect(workspace.groupsOf('/code/julka')[0].rows).toEqual([]);
+  });
+
   it('lists only open sessions until the past ones are loaded', async () => {
     const { workspace } = setup();
     await workspace.addProject('/code/julka');
@@ -470,13 +556,19 @@ describe('workspace', () => {
     const { backend, workspace } = setup();
     await workspace.addProject('/code/julka');
     await settled();
-    const answers: ((sessions: PastSession[]) => void)[] = [];
+    const answers: ((history: ProjectHistory) => void)[] = [];
     backend.listSessions = () => new Promise((resolve) => answers.push(resolve));
 
     const older = workspace.refreshPast('/code/julka');
     const newer = workspace.refreshPast('/code/julka');
-    answers[1]([{ id: 's-new', cwd: '/code/julka', title: null, updatedAt: null }]);
-    answers[0]([{ id: 's-stale', cwd: '/code/julka', title: null, updatedAt: null }]);
+    answers[1]({
+      worktrees: [],
+      sessions: [{ id: 's-new', cwd: '/code/julka', title: null, updatedAt: null }]
+    });
+    answers[0]({
+      worktrees: [],
+      sessions: [{ id: 's-stale', cwd: '/code/julka', title: null, updatedAt: null }]
+    });
     await Promise.all([older, newer]);
 
     expect(workspace.pastSessionsOf('/code/julka')).toEqual([
@@ -488,12 +580,15 @@ describe('workspace', () => {
     const { backend, workspace } = setup();
     await workspace.addProject('/code/julka');
     await settled();
-    let answer: (sessions: PastSession[]) => void = () => {};
+    let answer: (history: ProjectHistory) => void = () => {};
     backend.listSessions = () => new Promise((resolve) => (answer = resolve));
 
     const loading = workspace.refreshPast('/code/julka');
     await workspace.removeProject('/code/julka');
-    answer([{ id: 's-old', cwd: '/code/julka', title: null, updatedAt: null }]);
+    answer({
+      worktrees: [],
+      sessions: [{ id: 's-old', cwd: '/code/julka', title: null, updatedAt: null }]
+    });
     await loading;
 
     expect(workspace.pastSessionsOf('/code/julka')).toBeNull();
