@@ -47,8 +47,8 @@ export class Session {
     await this.answer(requestId, 'denied', { type: 'deny', requestId, message: DENIAL_MESSAGE });
   }
 
-  async stop(): Promise<void> {
-    await this.order({ type: 'stop' });
+  stop(): Promise<boolean> {
+    return this.order({ type: 'stop' });
   }
 
   private async answer(

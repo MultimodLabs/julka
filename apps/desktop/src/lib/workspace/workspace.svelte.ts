@@ -34,7 +34,7 @@ export class Workspace {
   async removeProject(path: string): Promise<void> {
     const session = this.sessionOf(path);
     if (session) {
-      await session.stop();
+      await stopIfRunning(session);
       this.registry.forget(session.id);
     }
     await this.store.remove(path);
@@ -66,7 +66,7 @@ export class Workspace {
     const previous = this.sessionOf(project.path);
     const session = await this.registry.start(project.path);
     if (!this.projects.some((known) => known.path === project.path)) {
-      await session.stop();
+      await stopIfRunning(session);
       this.registry.forget(session.id);
       throw new Error('The project was removed while Claude was starting');
     }
@@ -75,5 +75,12 @@ export class Workspace {
     }
     this.sessions.set(project.path, session.id);
     return session;
+  }
+}
+
+async function stopIfRunning(session: Session): Promise<void> {
+  if (session.conversation.outcome !== 'running') return;
+  if (!(await session.stop())) {
+    throw new Error(session.failure ?? 'Claude could not be stopped');
   }
 }
