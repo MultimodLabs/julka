@@ -476,14 +476,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_agent_that_quits_ends_the_session() {
+    async fn an_agent_that_quits_unasked_crashes_the_session_with_its_output() {
         let mut bench = Bench::new();
         let agent = FakeAgent::default();
         let log = bench.start(&agent).await;
 
         agent.quits();
 
-        assert!(matches!(bench.next().await, SessionChange::Ended { .. }));
+        assert_eq!(
+            bench.next().await,
+            SessionChange::Crashed {
+                reason: "the agent quit unexpectedly".into(),
+                error_output: vec!["Not logged in".into()],
+            }
+        );
         assert!(log.lock().unwrap().stopped);
     }
 
@@ -689,7 +695,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_agent_that_quits_during_a_turn_ends_the_session() {
+    async fn an_agent_that_quits_during_a_turn_crashes_the_session() {
         let mut bench = Bench::new();
         let agent = FakeAgent::default();
         agent.plays(vec![]);
@@ -699,7 +705,7 @@ mod tests {
 
         agent.quits();
 
-        assert!(matches!(bench.next().await, SessionChange::Ended { .. }));
+        assert!(matches!(bench.next().await, SessionChange::Crashed { .. }));
     }
 
     #[tokio::test]

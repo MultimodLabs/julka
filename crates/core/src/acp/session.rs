@@ -192,7 +192,7 @@ impl Conversation {
             tokio::select! {
                 biased;
                 message = session.read_update() => self.receive(message?),
-                () = agent.incoming_closed() => return Ok(Ending::Ended),
+                () = agent.incoming_closed() => return Ok(Ending::Crashed("the agent quit unexpectedly".into())),
                 order = orders.recv() => {
                     let Some(order) = order else {
                         self.cancel_turn(agent, &session);
