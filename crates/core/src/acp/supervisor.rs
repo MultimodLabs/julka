@@ -11,14 +11,14 @@ use crate::process::CommandSpec;
 
 const DEFAULT_OPEN_TIMEOUT: Duration = Duration::from_secs(180);
 
-pub struct AcpSupervisor<L: AgentLauncher> {
+pub struct Supervisor<L: AgentLauncher> {
     launcher: L,
     sessions: SessionRegistry,
     updates: UnboundedSender<SessionUpdate>,
     open_timeout: Duration,
 }
 
-impl<L: AgentLauncher> AcpSupervisor<L> {
+impl<L: AgentLauncher> Supervisor<L> {
     pub fn new(launcher: L) -> (Self, UnboundedReceiver<SessionUpdate>) {
         let (updates, published) = unbounded_channel();
         let supervisor = Self {
@@ -72,7 +72,7 @@ impl<L: AgentLauncher> AcpSupervisor<L> {
     }
 }
 
-impl<L: AgentLauncher> Drop for AcpSupervisor<L> {
+impl<L: AgentLauncher> Drop for Supervisor<L> {
     fn drop(&mut self) {
         self.sessions.clear();
     }
@@ -98,7 +98,7 @@ mod tests {
 
     struct Bench {
         launcher: Arc<FakeLauncher>,
-        supervisor: AcpSupervisor<Arc<FakeLauncher>>,
+        supervisor: Supervisor<Arc<FakeLauncher>>,
         updates: UnboundedReceiver<SessionUpdate>,
     }
 
@@ -153,7 +153,7 @@ mod tests {
 
         fn with_open_timeout(open_timeout: Duration) -> Self {
             let launcher = Arc::new(FakeLauncher::default());
-            let (supervisor, updates) = AcpSupervisor::new(launcher.clone());
+            let (supervisor, updates) = Supervisor::new(launcher.clone());
             let supervisor = supervisor.with_open_timeout(open_timeout);
             Self {
                 launcher,

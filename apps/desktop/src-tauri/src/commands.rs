@@ -1,4 +1,4 @@
-use julka_core::acp::AcpSupervisor;
+use julka_core::acp::Supervisor;
 use julka_core::agent::{AgentLaunch, SessionId, SessionOrder};
 use julka_core::process::SystemProcessRunner;
 use julka_core::projects::{Project, ProjectRepository};
@@ -6,7 +6,7 @@ use julka_core::providers::AgentProfile;
 use julka_core::providers::claude::ClaudeAcp;
 use tauri::State;
 
-pub type AppSupervisor = AcpSupervisor<SystemProcessRunner>;
+pub type AppSupervisor = Supervisor<SystemProcessRunner>;
 
 type Repository = Box<dyn ProjectRepository + Send + Sync>;
 
