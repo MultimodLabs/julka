@@ -4,6 +4,7 @@
   import { provideFolders, provideWorkspace } from '#lib/context.js';
   import { SessionRegistry } from '#lib/sessions/registry.svelte.js';
   import { Workspace } from '#lib/workspace/workspace.svelte.js';
+  import './layout.css';
 
   let { children }: { children: Snippet } = $props();
 

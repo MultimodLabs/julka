@@ -47,6 +47,10 @@ export default defineConfig(
     extends: [ts.configs.disableTypeChecked]
   },
   {
+    files: ['src/lib/components/ui/**'],
+    rules: { 'svelte/no-navigation-without-resolve': 'off' }
+  },
+  {
     // Override or add rule settings here, such as:
     // 'svelte/button-has-type': 'error'
     rules: {}

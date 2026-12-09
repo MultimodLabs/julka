@@ -1,3 +1,5 @@
+import tailwindcss from '@tailwindcss/vite';
+
 // Tauri doesn't have a Node.js server to do proper SSR
 // so we use adapter-static with a fallback to index.html to put the site in SPA mode
 // See: https://svelte.dev/docs/kit/single-page-apps
@@ -13,6 +15,7 @@ const host = process.env.TAURI_DEV_HOST;
 // https://vite.dev/config/
 export default defineConfig(() => ({
   plugins: [
+    tailwindcss(),
     sveltekit({
       preprocess: vitePreprocess(),
       adapter: adapter({ fallback: 'index.html' })
