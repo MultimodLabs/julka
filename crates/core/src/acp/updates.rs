@@ -45,7 +45,6 @@ impl UpdateTranslator {
 
     pub fn finish_turn(&mut self, stop_reason: StopReason) -> AgentEvent {
         self.open_tool_calls.clear();
-        self.finished_tool_calls.clear();
         AgentEvent::PromptCompleted {
             outcome: outcome_of(stop_reason),
             cost_usd: self.bill_turn(),
@@ -434,6 +433,17 @@ mod tests {
                 input: json!({}),
             }]
         );
+    }
+
+    #[test]
+    fn a_finished_tool_call_stays_finished_after_the_turn_ends() {
+        let mut translator = UpdateTranslator::default();
+        let done = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "rawOutput": "ok"});
+        translator.translate(update(STARTED()));
+        translator.translate(update(done.clone()));
+        translator.finish_turn(StopReason::EndTurn);
+
+        assert_eq!(translator.translate(update(done)), vec![]);
     }
 
     #[test]
