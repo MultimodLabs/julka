@@ -3,9 +3,9 @@ use std::path::PathBuf;
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
-    InitializeRequest, SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory,
-    SessionConfigSelect, SessionConfigValueId, SessionId, SetSessionConfigOptionRequest,
-    SetSessionModeRequest,
+    InitializeRequest, LoadSessionRequest, Meta, NewSessionRequest, SessionConfigKind,
+    SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelect, SessionConfigValueId,
+    SessionId, SetSessionConfigOptionRequest, SetSessionModeRequest,
 };
 use agent_client_protocol::v1::{ActiveSession, ConnectionTo};
 use agent_client_protocol::{Agent, Error};
@@ -16,6 +16,7 @@ pub struct SessionSetup {
     pub resume: Option<String>,
     pub mode: Option<String>,
     pub model: Option<String>,
+    pub meta: Option<Meta>,
 }
 
 #[derive(Debug)]
@@ -88,8 +89,10 @@ async fn start_session(
 ) -> Result<(ActiveSession<'static, Agent>, SessionConfig), OpenError> {
     match &setup.resume {
         Some(earlier) if can_resume => {
+            let request =
+                LoadSessionRequest::new(earlier.clone(), &setup.cwd).meta(setup.meta.clone());
             let loaded = agent
-                .load_session(earlier.clone(), &setup.cwd)
+                .load_session_from(request)
                 .block_task()
                 .start_session()
                 .await?;
@@ -97,8 +100,9 @@ async fn start_session(
         }
         Some(_) => Err(OpenError::CannotResume),
         None => {
+            let request = NewSessionRequest::new(&setup.cwd).meta(setup.meta.clone());
             let created = agent
-                .build_session(&setup.cwd)
+                .build_session_from(request)
                 .block_task()
                 .start_session()
                 .await?;
@@ -152,6 +156,8 @@ mod tests {
         SetSessionConfigOptionResponse, SetSessionModeRequest, SetSessionModeResponse,
     };
     use agent_client_protocol::{Channel, Client, on_receive_request};
+
+    use serde_json::{Value, json};
 
     use super::*;
 
@@ -212,7 +218,11 @@ mod tests {
                 )
                 .on_receive_request(
                     async move |request: NewSessionRequest, responder, _client| {
-                        on_new(format!("new in {}", request.cwd.display()));
+                        on_new(format!(
+                            "new in {}{}",
+                            request.cwd.display(),
+                            with_meta(request.meta)
+                        ));
                         responder.respond(
                             NewSessionResponse::new("fresh").config_options(self.config("default")),
                         )
@@ -222,9 +232,10 @@ mod tests {
                 .on_receive_request(
                     async move |request: LoadSessionRequest, responder, _client| {
                         on_load(format!(
-                            "load {} in {}",
+                            "load {} in {}{}",
                             request.session_id,
-                            request.cwd.display()
+                            request.cwd.display(),
+                            with_meta(request.meta)
                         ));
                         responder.respond(
                             LoadSessionResponse::new().config_options(self.config("haiku")),
@@ -267,7 +278,47 @@ mod tests {
             resume: None,
             mode: None,
             model: None,
+            meta: None,
         }
+    }
+
+    fn with_meta(meta: Option<Meta>) -> String {
+        meta.map(|meta| format!(" with {}", Value::Object(meta)))
+            .unwrap_or_default()
+    }
+
+    fn agent_options() -> Option<Meta> {
+        json!({"claudeCode": {"options": {"settings": {"remoteControlAtStartup": false}}}})
+            .as_object()
+            .cloned()
+    }
+
+    #[tokio::test]
+    async fn a_new_session_carries_the_agent_options() {
+        let with_options = SessionSetup {
+            meta: agent_options(),
+            ..setup()
+        };
+
+        let (_, requests) = open_with(CLAUDE_LIKE, with_options).await;
+
+        assert_eq!(
+            requests[1],
+            r#"new in /repo with {"claudeCode":{"options":{"settings":{"remoteControlAtStartup":false}}}}"#
+        );
+    }
+
+    #[tokio::test]
+    async fn a_loaded_session_carries_the_agent_options() {
+        let with_options = SessionSetup {
+            resume: Some("earlier".into()),
+            meta: agent_options(),
+            ..setup()
+        };
+
+        let (_, requests) = open_with(CLAUDE_LIKE, with_options).await;
+
+        assert!(requests[1].starts_with("load earlier in /repo with {"));
     }
 
     #[derive(Debug, PartialEq)]
