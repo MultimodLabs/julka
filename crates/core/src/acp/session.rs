@@ -396,6 +396,7 @@ impl Conversation {
         if self.pending_model.is_some() {
             return Err(CHANGING_MODEL.into());
         }
+        self.translator.start_turn();
         session.send_prompt(text)?;
         self.working = true;
         self.publisher.agent(AgentEvent::StateChanged {

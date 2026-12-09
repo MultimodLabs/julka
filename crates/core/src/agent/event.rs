@@ -22,6 +22,9 @@ pub enum AgentEvent {
     AssistantText {
         text: String,
     },
+    UserText {
+        text: String,
+    },
     ToolCall {
         id: String,
         name: String,

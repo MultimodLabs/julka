@@ -36,7 +36,7 @@ export type Conversation = {
   state: AgentState | null;
   outcome: 'running' | 'ended' | 'crashed';
   nextEntryId: number;
-  joinsText: boolean;
+  joining: 'text' | 'prompt' | null;
   model: string | null;
   models: readonly ModelChoice[];
 };
@@ -46,13 +46,13 @@ export const emptyConversation: Conversation = {
   state: null,
   outcome: 'running',
   nextEntryId: 1,
-  joinsText: false,
+  joining: null,
   model: null,
   models: []
 };
 
 export function withPrompt(conversation: Conversation, text: string): Conversation {
-  return append(conversation, { kind: 'prompt', text });
+  return { ...append(conversation, { kind: 'prompt', text }), joining: null };
 }
 
 export function withAnswer(
@@ -108,7 +108,9 @@ function applyEvent(conversation: Conversation, event: AgentEvent): Conversation
     case 'state_changed':
       return { ...conversation, state: event.state };
     case 'assistant_text':
-      return withText(conversation, event.text);
+      return withChunk(conversation, 'text', event.text);
+    case 'user_text':
+      return withChunk(conversation, 'prompt', event.text);
     case 'tool_call':
       return withToolCall(conversation, event.id, (known) => ({
         kind: 'tool',
@@ -217,10 +219,14 @@ function withPermissionRequest(
   });
 }
 
-function withText(conversation: Conversation, text: string): Conversation {
+function withChunk(
+  conversation: Conversation,
+  kind: 'text' | 'prompt',
+  text: string
+): Conversation {
   const last = conversation.entries.at(-1);
-  if (last?.kind !== 'text' || !conversation.joinsText) {
-    return { ...append(conversation, { kind: 'text', text }), joinsText: true };
+  if (last?.kind !== kind || conversation.joining !== kind) {
+    return { ...append(conversation, { kind, text }), joining: kind };
   }
   const joined = { ...last, text: last.text + text };
   return { ...conversation, entries: [...conversation.entries.slice(0, -1), joined] };
@@ -238,7 +244,7 @@ function withToolCall(
   const entries = conversation.entries.map((entry) =>
     entry === known ? { ...next(known), id: known.id } : entry
   );
-  return { ...conversation, entries, joinsText: false };
+  return { ...conversation, entries, joining: null };
 }
 
 function findTool(
