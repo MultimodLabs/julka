@@ -88,6 +88,10 @@ impl std::error::Error for UnknownSession {}
 pub enum StartError {
     AlreadyRunning(SessionId),
     Launch(io::Error),
+    Open {
+        reason: String,
+        error_output: Vec<String>,
+    },
 }
 
 impl fmt::Display for StartError {
@@ -97,6 +101,15 @@ impl fmt::Display for StartError {
                 write!(formatter, "session {} is already running", session.0)
             }
             Self::Launch(error) => write!(formatter, "the agent could not start: {error}"),
+            Self::Open {
+                reason,
+                error_output,
+            } => {
+                write!(formatter, "{reason}")?;
+                error_output
+                    .iter()
+                    .try_for_each(|line| write!(formatter, "\n{line}"))
+            }
         }
     }
 }
@@ -105,7 +118,7 @@ impl std::error::Error for StartError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Launch(error) => Some(error),
-            Self::AlreadyRunning(_) => None,
+            Self::AlreadyRunning(_) | Self::Open { .. } => None,
         }
     }
 }
@@ -524,6 +537,20 @@ mod tests {
         );
         assert!(std::error::Error::source(&launch).is_some());
         assert!(std::error::Error::source(&StartError::AlreadyRunning(SessionId(3))).is_none());
+    }
+
+    #[test]
+    fn a_session_that_did_not_open_explains_why_with_the_agent_output() {
+        let not_opened = StartError::Open {
+            reason: "the agent could not open the session: Authentication required".into(),
+            error_output: vec!["Not logged in".into(), "Run /login".into()],
+        };
+
+        assert_eq!(
+            not_opened.to_string(),
+            "the agent could not open the session: Authentication required\nNot logged in\nRun /login"
+        );
+        assert!(std::error::Error::source(&not_opened).is_none());
     }
 
     #[tokio::test]
