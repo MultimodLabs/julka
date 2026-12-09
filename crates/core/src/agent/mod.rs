@@ -1,7 +1,7 @@
 mod command;
 mod event;
 mod launch;
-mod registry;
+pub(crate) mod registry;
 mod session;
 mod supervisor;
 

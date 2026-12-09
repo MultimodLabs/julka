@@ -44,9 +44,20 @@ impl UpdateTranslator {
     }
 
     pub fn finish_turn(&mut self, stop_reason: StopReason) -> AgentEvent {
+        self.end_turn(outcome_of(stop_reason))
+    }
+
+    pub fn fail_turn(&mut self, message: String) -> AgentEvent {
+        self.end_turn(PromptOutcome::Failed {
+            reason: FailureReason::Api,
+            message: Some(message),
+        })
+    }
+
+    fn end_turn(&mut self, outcome: PromptOutcome) -> AgentEvent {
         self.open_tool_calls.clear();
         AgentEvent::PromptCompleted {
-            outcome: outcome_of(stop_reason),
+            outcome,
             cost_usd: self.bill_turn(),
         }
     }
@@ -651,6 +662,28 @@ mod tests {
                 outcome: PromptOutcome::Completed,
                 cost_usd: Some(0.25),
             }
+        );
+    }
+
+    #[test]
+    fn a_turn_the_agent_fails_keeps_its_message_and_cost() {
+        let mut translator = UpdateTranslator::default();
+        translator.translate(update(usage_costing(0.01, "USD")));
+        translator.translate(update(STARTED()));
+
+        assert_eq!(
+            translator.fail_turn("overloaded".into()),
+            AgentEvent::PromptCompleted {
+                outcome: PromptOutcome::Failed {
+                    reason: FailureReason::Api,
+                    message: Some("overloaded".into()),
+                },
+                cost_usd: Some(0.01),
+            }
+        );
+        assert_eq!(
+            translator.translate(update(STARTED())),
+            vec![tool_call(json!({}))]
         );
     }
 

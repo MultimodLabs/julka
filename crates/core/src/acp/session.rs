@@ -1,0 +1,360 @@
+use std::collections::HashMap;
+use std::time::Duration;
+
+use agent_client_protocol::v1::schema::{
+    CancelNotification, PermissionOption, RequestPermissionOutcome, RequestPermissionRequest,
+    RequestPermissionResponse, SessionNotification, StopReason,
+};
+use agent_client_protocol::v1::{ActiveSession, ConnectionTo, Dispatch, SessionMessage};
+use agent_client_protocol::{
+    Agent, Client, DynConnectTo, Error, Raw, Responder, is_connection_terminated,
+    is_incoming_transport_closed,
+};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+use tokio::sync::oneshot;
+use tokio::time::timeout;
+
+use crate::acp::{Decision, SessionSetup, UpdateTranslator, answer, open, permission_requested};
+use crate::agent::registry::SessionRegistry;
+use crate::agent::{
+    AgentEvent, AgentState, SessionChange, SessionId, SessionOrder, SessionUpdate, StartError,
+};
+use crate::process::AgentHandle;
+use crate::providers::DecodeError;
+
+type Refusal = Box<dyn std::error::Error + Send + Sync>;
+
+pub(crate) type Opened = oneshot::Sender<Result<(), StartError>>;
+
+pub(crate) struct SessionActor<H: AgentHandle> {
+    pub(crate) id: SessionId,
+    pub(crate) handle: H,
+    pub(crate) sessions: SessionRegistry,
+    pub(crate) updates: UnboundedSender<SessionUpdate>,
+    pub(crate) open_timeout: Duration,
+}
+
+enum Ending {
+    NotOpened(String),
+    Ended,
+    Crashed(String),
+}
+
+enum Flow {
+    Continue,
+    Stop,
+}
+
+impl<H: AgentHandle> SessionActor<H> {
+    pub(crate) async fn run(
+        self,
+        transport: DynConnectTo<Client>,
+        setup: SessionSetup,
+        mut orders: UnboundedReceiver<SessionOrder>,
+        opened: Opened,
+    ) {
+        let publisher = Publisher {
+            id: self.id,
+            updates: self.updates.clone(),
+        };
+        let open_timeout = self.open_timeout;
+        let mut opened = Some(opened);
+        let connection = Client
+            .v1()
+            .name("julka")
+            .connect_with(transport, async |agent: ConnectionTo<Agent>| {
+                let session = match timeout(open_timeout, open(&agent, &setup)).await {
+                    Ok(Ok(session)) => session,
+                    Ok(Err(error)) => return Ok(Ending::NotOpened(error.to_string())),
+                    Err(_) => {
+                        return Ok(Ending::NotOpened("the agent did not answer in time".into()));
+                    }
+                };
+                publisher.agent(AgentEvent::SessionStarted {
+                    session_id: session.session.session_id().to_string(),
+                    model: session.model.unwrap_or_default(),
+                });
+                publisher.agent(AgentEvent::StateChanged {
+                    state: AgentState::Idle,
+                });
+                let _ = opened.take().map(|opened| opened.send(Ok(())));
+                Conversation::new(publisher.clone())
+                    .drive(&agent, session.session, &mut orders)
+                    .await
+            })
+            .await;
+        let ending = match (connection, opened.is_some()) {
+            (Ok(ending), _) => ending,
+            (Err(error), true) => Ending::NotOpened(error.to_string()),
+            (Err(error), false) => Ending::Crashed(error.to_string()),
+        };
+        self.finish(ending, orders, opened, publisher).await;
+    }
+
+    async fn finish(
+        mut self,
+        ending: Ending,
+        mut orders: UnboundedReceiver<SessionOrder>,
+        opened: Option<Opened>,
+        publisher: Publisher,
+    ) {
+        let stopped = self.handle.stop().await;
+        let error_output = self.handle.error_output();
+        let change = match (ending, stopped) {
+            (Ending::NotOpened(reason), _) => {
+                refuse_orders(&mut orders, &publisher, "the session did not open");
+                self.sessions.release(self.id);
+                let failure = StartError::Open {
+                    reason,
+                    error_output,
+                };
+                let _ = opened.map(|opened| opened.send(Err(failure)));
+                return;
+            }
+            (Ending::Ended, Ok(())) => SessionChange::Ended { error_output },
+            (Ending::Ended, Err(error)) => SessionChange::Crashed {
+                reason: error.to_string(),
+                error_output,
+            },
+            (Ending::Crashed(reason), _) => SessionChange::Crashed {
+                reason,
+                error_output,
+            },
+        };
+        publisher.publish(change);
+        refuse_orders(&mut orders, &publisher, "the session has ended");
+        self.sessions.release(self.id);
+    }
+}
+
+fn refuse_orders(
+    orders: &mut UnboundedReceiver<SessionOrder>,
+    publisher: &Publisher,
+    reason: &str,
+) {
+    orders.close();
+    std::iter::from_fn(|| orders.try_recv().ok()).for_each(|order| {
+        publisher.publish(SessionChange::OrderFailed {
+            order,
+            reason: reason.into(),
+        })
+    });
+}
+
+#[derive(Clone)]
+struct Publisher {
+    id: SessionId,
+    updates: UnboundedSender<SessionUpdate>,
+}
+
+impl Publisher {
+    fn publish(&self, change: SessionChange) {
+        let _nobody_listening = self.updates.send(SessionUpdate {
+            session: self.id,
+            change,
+        });
+    }
+
+    fn agent(&self, event: AgentEvent) {
+        self.publish(SessionChange::Agent { event });
+    }
+}
+
+struct PendingPermission {
+    responder: Responder<RequestPermissionResponse, Raw>,
+    options: Vec<PermissionOption>,
+}
+
+struct Conversation {
+    publisher: Publisher,
+    translator: UpdateTranslator,
+    permissions: HashMap<String, PendingPermission>,
+    working: bool,
+}
+
+impl Conversation {
+    fn new(publisher: Publisher) -> Self {
+        Self {
+            publisher,
+            translator: UpdateTranslator::default(),
+            permissions: HashMap::new(),
+            working: false,
+        }
+    }
+
+    async fn drive(
+        mut self,
+        agent: &ConnectionTo<Agent>,
+        mut session: ActiveSession<'static, Agent>,
+        orders: &mut UnboundedReceiver<SessionOrder>,
+    ) -> Result<Ending, Error> {
+        loop {
+            tokio::select! {
+                biased;
+                message = session.read_update() => self.receive(message?),
+                () = agent.incoming_closed() => return Ok(Ending::Ended),
+                order = orders.recv() => {
+                    let Some(order) = order else {
+                        self.cancel_turn(agent, &session);
+                        return Ok(Ending::Ended);
+                    };
+                    match self.carry_out(&order, agent, &mut session) {
+                        Ok(Flow::Continue) => {}
+                        Ok(Flow::Stop) => return Ok(Ending::Ended),
+                        Err(refusal) => self.publisher.publish(SessionChange::OrderFailed {
+                            order,
+                            reason: refusal.to_string(),
+                        }),
+                    }
+                }
+            }
+        }
+    }
+
+    fn receive(&mut self, message: SessionMessage) {
+        match message {
+            SessionMessage::Message(dispatch) => self.dispatch(dispatch),
+            SessionMessage::PromptResponse(Ok(response)) => {
+                let completed = self.translator.finish_turn(response.stop_reason);
+                self.end_turn(completed);
+            }
+            SessionMessage::PromptResponse(Err(error)) if !connection_ended(&error) => {
+                let failed = self.translator.fail_turn(error.message);
+                self.end_turn(failed);
+            }
+            _ => {}
+        }
+    }
+
+    fn dispatch(&mut self, dispatch: Dispatch) {
+        let dispatch = match dispatch
+            .into_raw()
+            .into_notification::<SessionNotification>()
+        {
+            Ok(Ok(notification)) => {
+                let events = self.translator.translate(notification.update);
+                return events
+                    .into_iter()
+                    .for_each(|event| self.publisher.agent(event));
+            }
+            Ok(Err(other)) => other,
+            Err(unreadable) => {
+                let error = DecodeError::invalid_json(unreadable.to_string(), "session/update");
+                return self.publisher.publish(SessionChange::Unreadable { error });
+            }
+        };
+        match dispatch.into_request::<RequestPermissionRequest>() {
+            Ok(Ok((request, responder))) => self.ask(request, responder),
+            Ok(Err(agent_client_protocol::Dispatch::Request(_, responder))) => {
+                let _ = responder.respond_with_error(Error::method_not_found());
+            }
+            _ => {}
+        }
+    }
+
+    fn ask(
+        &mut self,
+        request: RequestPermissionRequest,
+        responder: Responder<RequestPermissionResponse, Raw>,
+    ) {
+        let request_id = responder.id().to_string();
+        let event = permission_requested(request_id.clone(), &request);
+        self.permissions.insert(
+            request_id,
+            PendingPermission {
+                responder,
+                options: request.options,
+            },
+        );
+        self.publisher.agent(event);
+        self.publisher.agent(AgentEvent::StateChanged {
+            state: AgentState::WaitingForUser,
+        });
+    }
+
+    fn carry_out(
+        &mut self,
+        order: &SessionOrder,
+        agent: &ConnectionTo<Agent>,
+        session: &mut ActiveSession<'static, Agent>,
+    ) -> Result<Flow, Refusal> {
+        match order {
+            SessionOrder::SendPrompt { text } => self.prompt(session, text),
+            SessionOrder::Allow { request_id } => self.answer(request_id, Decision::Allow),
+            SessionOrder::Deny { request_id, .. } => self.answer(request_id, Decision::Deny),
+            SessionOrder::Stop => {
+                self.cancel_turn(agent, session);
+                Ok(Flow::Stop)
+            }
+        }
+    }
+
+    fn prompt(
+        &mut self,
+        session: &mut ActiveSession<'static, Agent>,
+        text: &str,
+    ) -> Result<Flow, Refusal> {
+        if self.working {
+            return Err("the agent is still working".into());
+        }
+        session.send_prompt(text)?;
+        self.working = true;
+        self.publisher.agent(AgentEvent::StateChanged {
+            state: AgentState::Working,
+        });
+        Ok(Flow::Continue)
+    }
+
+    fn answer(&mut self, request_id: &str, decision: Decision) -> Result<Flow, Refusal> {
+        let pending = self
+            .permissions
+            .remove(request_id)
+            .ok_or_else(|| format!("no pending request with id {request_id}"))?;
+        let Some(response) = answer(&pending.options, decision) else {
+            self.permissions.insert(request_id.to_owned(), pending);
+            return Err("the agent offers no matching choice for this request".into());
+        };
+        pending.responder.respond(response)?;
+        if self.permissions.is_empty() {
+            self.publisher.agent(AgentEvent::StateChanged {
+                state: AgentState::Working,
+            });
+        }
+        Ok(Flow::Continue)
+    }
+
+    fn end_turn(&mut self, completed: AgentEvent) {
+        self.cancel_permissions();
+        self.working = false;
+        self.publisher.agent(completed);
+        self.publisher.agent(AgentEvent::StateChanged {
+            state: AgentState::Idle,
+        });
+    }
+
+    fn cancel_turn(
+        &mut self,
+        agent: &ConnectionTo<Agent>,
+        session: &ActiveSession<'static, Agent>,
+    ) {
+        let _ = agent.send_notification(CancelNotification::new(session.session_id().clone()));
+        if self.working {
+            let cancelled = self.translator.finish_turn(StopReason::Cancelled);
+            self.end_turn(cancelled);
+        }
+    }
+
+    fn cancel_permissions(&mut self) {
+        for (request_id, pending) in self.permissions.drain() {
+            let _ = pending.responder.respond(RequestPermissionResponse::new(
+                RequestPermissionOutcome::Cancelled,
+            ));
+            self.publisher
+                .agent(AgentEvent::RequestCancelled { request_id });
+        }
+    }
+}
+
+fn connection_ended(error: &Error) -> bool {
+    is_incoming_transport_closed(error) || is_connection_terminated(error)
+}
