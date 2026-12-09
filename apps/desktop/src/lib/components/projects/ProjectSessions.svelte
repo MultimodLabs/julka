@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import X from '@lucide/svelte/icons/x';
   import SessionIcon from '#lib/components/SessionIcon.svelte';
   import type { SessionId } from '#lib/bindings.js';
@@ -81,7 +82,10 @@
     {#if pastFailure}
       <li class="px-2 py-1 text-red-400" title={pastFailure}>Past sessions unavailable</li>
     {:else if !pastLoaded}
-      <li class="px-2 py-1 text-muted-foreground">Looking for past sessions…</li>
+      <li class="flex items-center gap-2 px-2 py-1 text-muted-foreground">
+        <LoaderCircle class="size-3.5 shrink-0 animate-spin" />
+        Looking for past sessions…
+      </li>
     {/if}
   {/if}
 </ul>
