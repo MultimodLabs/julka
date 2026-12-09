@@ -291,19 +291,43 @@ describe('workspace', () => {
     expect(workspace.pastFailureOf('/code/julka')).toBe('npx not found');
   });
 
-  it('leaves out the past sessions already open', async () => {
-    const { backend, workspace } = setup();
+  it('keeps a resumed past session where it was listed', async () => {
+    const { workspace } = await withPast('Fix the build', 'Add tests', 'Bump deps');
+
+    await workspace.openPast('/code/julka', 's-2');
+
+    expect(rowsOf(workspace)).toEqual(['past s-1', 'open Add tests', 'past s-3']);
+  });
+
+  it('lists new sessions above past ones, newest first', async () => {
+    const { workspace } = await withPast('Fix the build');
+    const first = await workspace.startClaude();
+    first.draft = 'First';
+    await workspace.startClaude();
+
+    expect(rowsOf(workspace)).toEqual(['open New session', 'open New session', 'past s-1']);
+    expect(workspace.rowsOf('/code/julka')[1]).toEqual({ kind: 'open', session: first });
+  });
+
+  it('lists a resumed session once even when the agent renamed it', async () => {
+    const { workspace } = await withPast('Fix the build', 'Add tests');
+    await workspace.openPast('/code/julka', 's-1');
+    const resumed = workspace.currentSession;
+    if (resumed === null) throw new Error('the session should be open');
+    resumed.apply({
+      type: 'agent',
+      event: { type: 'session_started', sessionId: 's-2', model: 'opus', models: [] }
+    });
+
+    expect(rowsOf(workspace)).toEqual(['open Fix the build']);
+  });
+
+  it('lists only open sessions until the past ones are loaded', async () => {
+    const { workspace } = setup();
     await workspace.addProject('/code/julka');
-    await settled();
-    backend.pastSessions = [
-      { id: 's-old', title: 'Fix the build', updatedAt: null },
-      { id: 's-older', title: 'Add tests', updatedAt: null }
-    ];
-    await workspace.refreshPast('/code/julka');
+    const session = await workspace.startClaude();
 
-    await workspace.startClaude('s-old');
-
-    expect(workspace.pastSessionsOf('/code/julka')).toEqual([backend.pastSessions[1]]);
+    expect(workspace.rowsOf('/code/julka')).toEqual([{ kind: 'open', session }]);
   });
 
   it('opens a past session already open instead of resuming it twice', async () => {
@@ -460,6 +484,12 @@ describe('workspace', () => {
 
     expect(backend.listed).toEqual(['/code/julka']);
   });
+
+  function rowsOf(workspace: Workspace): string[] {
+    return workspace
+      .rowsOf('/code/julka')
+      .map((row) => (row.kind === 'open' ? `open ${row.session.title}` : `past ${row.past.id}`));
+  }
 
   async function withPast(...titles: string[]) {
     const fixture = setup();
