@@ -51,6 +51,10 @@ export class Session {
     await this.answer(requestId, 'denied', { type: 'deny', requestId, message: DENIAL_MESSAGE });
   }
 
+  async chooseModel(model: string): Promise<void> {
+    await this.order({ type: 'choose_model', model });
+  }
+
   stop(): Promise<boolean> {
     return this.order({ type: 'stop' });
   }

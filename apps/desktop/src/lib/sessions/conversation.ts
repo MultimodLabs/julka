@@ -1,6 +1,7 @@
 import type {
   AgentEvent,
   AgentState,
+  ModelChoice,
   PromptOutcome,
   SessionChange,
   SessionOrder
@@ -36,6 +37,8 @@ export type Conversation = {
   outcome: 'running' | 'ended' | 'crashed';
   nextEntryId: number;
   joinsText: boolean;
+  model: string | null;
+  models: readonly ModelChoice[];
 };
 
 export const emptyConversation: Conversation = {
@@ -43,7 +46,9 @@ export const emptyConversation: Conversation = {
   state: null,
   outcome: 'running',
   nextEntryId: 1,
-  joinsText: false
+  joinsText: false,
+  model: null,
+  models: []
 };
 
 export function withPrompt(conversation: Conversation, text: string): Conversation {
@@ -133,8 +138,10 @@ function applyEvent(conversation: Conversation, event: AgentEvent): Conversation
     case 'prompt_completed':
       return append(endTurn(conversation), outcomeNotice(event.outcome, event.costUsd));
     case 'session_started':
-    case 'quota':
+      return { ...conversation, model: event.model, models: event.models };
     case 'model_changed':
+      return { ...conversation, model: event.model };
+    case 'quota':
       return conversation;
   }
 }
