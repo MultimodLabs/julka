@@ -65,6 +65,61 @@ describe('workspace', () => {
     expect(workspace.current?.path).toBe('/code/julka');
   });
 
+  it('folds the project in view when it is clicked again', async () => {
+    const { workspace } = setup();
+    await workspace.addProject('/code/julka');
+
+    workspace.clickProject('/code/julka');
+    expect(workspace.isFolded('/code/julka')).toBe(true);
+    workspace.clickProject('/code/julka');
+    expect(workspace.isFolded('/code/julka')).toBe(false);
+  });
+
+  it('opens and unfolds a project that is not in view', async () => {
+    const { workspace } = setup();
+    await workspace.addProject('/code/julka');
+    await workspace.addProject('/code/sylius');
+    workspace.toggleProject('/code/julka');
+
+    workspace.clickProject('/code/julka');
+
+    expect(workspace.current?.path).toBe('/code/julka');
+    expect(workspace.isFolded('/code/julka')).toBe(false);
+  });
+
+  it('goes back to the project from one of its sessions without folding it', async () => {
+    const { workspace } = setup();
+    await workspace.addProject('/code/julka');
+    await workspace.startClaude();
+
+    workspace.clickProject('/code/julka');
+
+    expect(workspace.currentSession).toBeNull();
+    expect(workspace.isFolded('/code/julka')).toBe(false);
+  });
+
+  it('unfolds a project once it is selected', async () => {
+    const { workspace } = setup();
+    await workspace.addProject('/code/julka');
+    await workspace.addProject('/code/sylius');
+    workspace.toggleProject('/code/julka');
+
+    workspace.select('/code/julka');
+
+    expect(workspace.isFolded('/code/julka')).toBe(false);
+  });
+
+  it('folds any project without opening it', async () => {
+    const { workspace } = setup();
+    await workspace.addProject('/code/julka');
+    await workspace.addProject('/code/sylius');
+
+    workspace.toggleProject('/code/julka');
+
+    expect(workspace.current?.path).toBe('/code/sylius');
+    expect(workspace.isFolded('/code/julka')).toBe(true);
+  });
+
   it('removes a project from the list and the store', async () => {
     const { store, workspace } = setup();
     await workspace.addProject('/code/julka');
