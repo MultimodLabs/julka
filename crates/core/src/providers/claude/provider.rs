@@ -153,7 +153,9 @@ mod tests {
 
         assert_eq!(
             ClaudeProvider::default().decode(line),
-            Ok(vec![AgentEvent::StateChanged(AgentState::Working)])
+            Ok(vec![AgentEvent::StateChanged {
+                state: AgentState::Working
+            }])
         );
     }
 

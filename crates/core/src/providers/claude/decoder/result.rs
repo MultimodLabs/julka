@@ -27,8 +27,12 @@ fn failure_reason(subtype: &str, terminal_reason: Option<&str>) -> FailureReason
         ("error_max_turns", _) | (_, Some("max_turns")) => FailureReason::MaxTurns,
         ("error_during_execution", _) => FailureReason::Execution,
         (_, Some("api_error")) => FailureReason::Api,
-        ("success", reason) => FailureReason::Other(reason.unwrap_or("unknown").to_owned()),
-        (other, _) => FailureReason::Other(other.to_owned()),
+        ("success", reason) => FailureReason::Other {
+            detail: reason.unwrap_or("unknown").to_owned(),
+        },
+        (other, _) => FailureReason::Other {
+            detail: other.to_owned(),
+        },
     }
 }
 
@@ -151,7 +155,9 @@ mod tests {
             events,
             Ok(vec![AgentEvent::PromptCompleted {
                 outcome: PromptOutcome::Failed {
-                    reason: FailureReason::Other("error_max_budget_usd".into()),
+                    reason: FailureReason::Other {
+                        detail: "error_max_budget_usd".into()
+                    },
                     message: None,
                 },
                 cost_usd: None,
@@ -169,7 +175,9 @@ mod tests {
             events,
             Ok(vec![AgentEvent::PromptCompleted {
                 outcome: PromptOutcome::Failed {
-                    reason: FailureReason::Other("hook_blocked".into()),
+                    reason: FailureReason::Other {
+                        detail: "hook_blocked".into()
+                    },
                     message: None,
                 },
                 cost_usd: None,
@@ -187,7 +195,9 @@ mod tests {
             events,
             Ok(vec![AgentEvent::PromptCompleted {
                 outcome: PromptOutcome::Failed {
-                    reason: FailureReason::Other("unknown".into()),
+                    reason: FailureReason::Other {
+                        detail: "unknown".into()
+                    },
                     message: None,
                 },
                 cost_usd: None,

@@ -1,5 +1,14 @@
 use std::fmt;
 
+#[cfg_attr(
+    feature = "bindings",
+    derive(serde::Serialize, specta::Type),
+    serde(
+        tag = "type",
+        rename_all = "snake_case",
+        rename_all_fields = "camelCase"
+    )
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DecodeError {
     InvalidJson {

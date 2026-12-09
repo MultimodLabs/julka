@@ -37,7 +37,7 @@ fn the_agent_waits_for_the_user_then_resumes_after_the_answer() {
     let states: Vec<AgentState> = decode_capture()
         .into_iter()
         .filter_map(|event| match event {
-            AgentEvent::StateChanged(state) => Some(state),
+            AgentEvent::StateChanged { state } => Some(state),
             _ => None,
         })
         .collect();

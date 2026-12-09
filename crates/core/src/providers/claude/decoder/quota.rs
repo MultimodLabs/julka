@@ -12,7 +12,7 @@ pub(super) fn quota(rate_limit: &Value) -> Vec<AgentEvent> {
     if windows.is_empty() {
         return vec![];
     }
-    vec![AgentEvent::Quota(windows)]
+    vec![AgentEvent::Quota { windows }]
 }
 
 fn detailed_windows(windows: &Value) -> Vec<QuotaWindow> {
@@ -47,7 +47,9 @@ fn quota_period(name: &str) -> QuotaPeriod {
     match name {
         "five_hour" => QuotaPeriod::FiveHours,
         "seven_day" => QuotaPeriod::SevenDays,
-        other => QuotaPeriod::Other(other.to_owned()),
+        other => QuotaPeriod::Other {
+            detail: other.to_owned(),
+        },
     }
 }
 
@@ -89,10 +91,12 @@ mod tests {
 
         assert_eq!(
             events,
-            Ok(vec![AgentEvent::Quota(vec![
-                window(QuotaPeriod::FiveHours, 0.04, QuotaStatus::Allowed),
-                window(QuotaPeriod::SevenDays, 0.47, QuotaStatus::Allowed),
-            ])])
+            Ok(vec![AgentEvent::Quota {
+                windows: vec![
+                    window(QuotaPeriod::FiveHours, 0.04, QuotaStatus::Allowed),
+                    window(QuotaPeriod::SevenDays, 0.47, QuotaStatus::Allowed),
+                ]
+            }])
         );
     }
 
@@ -106,11 +110,9 @@ mod tests {
 
         assert_eq!(
             events,
-            Ok(vec![AgentEvent::Quota(vec![window(
-                QuotaPeriod::FiveHours,
-                0.9,
-                QuotaStatus::NearLimit
-            )])])
+            Ok(vec![AgentEvent::Quota {
+                windows: vec![window(QuotaPeriod::FiveHours, 0.9, QuotaStatus::NearLimit)]
+            }])
         );
     }
 
@@ -124,11 +126,9 @@ mod tests {
 
         assert_eq!(
             events,
-            Ok(vec![AgentEvent::Quota(vec![window(
-                QuotaPeriod::FiveHours,
-                1.0,
-                QuotaStatus::Exhausted
-            )])])
+            Ok(vec![AgentEvent::Quota {
+                windows: vec![window(QuotaPeriod::FiveHours, 1.0, QuotaStatus::Exhausted)]
+            }])
         );
     }
 
@@ -142,11 +142,15 @@ mod tests {
 
         assert_eq!(
             events,
-            Ok(vec![AgentEvent::Quota(vec![window(
-                QuotaPeriod::Other("seven_day_opus".into()),
-                0.2,
-                QuotaStatus::Allowed
-            )])])
+            Ok(vec![AgentEvent::Quota {
+                windows: vec![window(
+                    QuotaPeriod::Other {
+                        detail: "seven_day_opus".into()
+                    },
+                    0.2,
+                    QuotaStatus::Allowed
+                )]
+            }])
         );
     }
 
@@ -164,11 +168,9 @@ mod tests {
 
         assert_eq!(
             events,
-            Ok(vec![AgentEvent::Quota(vec![window(
-                QuotaPeriod::FiveHours,
-                0.2,
-                QuotaStatus::Unknown
-            )])])
+            Ok(vec![AgentEvent::Quota {
+                windows: vec![window(QuotaPeriod::FiveHours, 0.2, QuotaStatus::Unknown)]
+            }])
         );
     }
 
@@ -182,11 +184,9 @@ mod tests {
 
         assert_eq!(
             events,
-            Ok(vec![AgentEvent::Quota(vec![window(
-                QuotaPeriod::SevenDays,
-                0.97,
-                QuotaStatus::Unknown
-            )])])
+            Ok(vec![AgentEvent::Quota {
+                windows: vec![window(QuotaPeriod::SevenDays, 0.97, QuotaStatus::Unknown)]
+            }])
         );
     }
 
@@ -198,12 +198,14 @@ mod tests {
 
         assert_eq!(
             events,
-            Ok(vec![AgentEvent::Quota(vec![QuotaWindow {
-                period: QuotaPeriod::FiveHours,
-                used_fraction: None,
-                resets_at_epoch_seconds: 1796729400,
-                status: QuotaStatus::Allowed,
-            }])])
+            Ok(vec![AgentEvent::Quota {
+                windows: vec![QuotaWindow {
+                    period: QuotaPeriod::FiveHours,
+                    used_fraction: None,
+                    resets_at_epoch_seconds: 1796729400,
+                    status: QuotaStatus::Allowed,
+                }]
+            }])
         );
     }
 
@@ -216,12 +218,14 @@ mod tests {
 
         assert_eq!(
             events,
-            Ok(vec![AgentEvent::Quota(vec![QuotaWindow {
-                period: QuotaPeriod::SevenDays,
-                used_fraction: None,
-                resets_at_epoch_seconds: 1796729400,
-                status: QuotaStatus::NearLimit,
-            }])])
+            Ok(vec![AgentEvent::Quota {
+                windows: vec![QuotaWindow {
+                    period: QuotaPeriod::SevenDays,
+                    used_fraction: None,
+                    resets_at_epoch_seconds: 1796729400,
+                    status: QuotaStatus::NearLimit,
+                }]
+            }])
         );
     }
 
@@ -241,12 +245,14 @@ mod tests {
 
         assert_eq!(
             events,
-            Ok(vec![AgentEvent::Quota(vec![QuotaWindow {
-                period: QuotaPeriod::FiveHours,
-                used_fraction: None,
-                resets_at_epoch_seconds: 1796729400,
-                status: QuotaStatus::Exhausted,
-            }])])
+            Ok(vec![AgentEvent::Quota {
+                windows: vec![QuotaWindow {
+                    period: QuotaPeriod::FiveHours,
+                    used_fraction: None,
+                    resets_at_epoch_seconds: 1796729400,
+                    status: QuotaStatus::Exhausted,
+                }]
+            }])
         );
     }
 
@@ -260,11 +266,9 @@ mod tests {
 
         assert_eq!(
             events,
-            Ok(vec![AgentEvent::Quota(vec![window(
-                QuotaPeriod::FiveHours,
-                0.5,
-                QuotaStatus::Allowed
-            )])])
+            Ok(vec![AgentEvent::Quota {
+                windows: vec![window(QuotaPeriod::FiveHours, 0.5, QuotaStatus::Allowed)]
+            }])
         );
     }
 
@@ -278,15 +282,19 @@ mod tests {
 
         assert_eq!(
             events,
-            Ok(vec![AgentEvent::Quota(vec![
-                window(QuotaPeriod::FiveHours, 0.1, QuotaStatus::Allowed),
-                QuotaWindow {
-                    period: QuotaPeriod::Other("seven_day_opus".into()),
-                    used_fraction: None,
-                    resets_at_epoch_seconds: 1796729400,
-                    status: QuotaStatus::Exhausted,
-                },
-            ])])
+            Ok(vec![AgentEvent::Quota {
+                windows: vec![
+                    window(QuotaPeriod::FiveHours, 0.1, QuotaStatus::Allowed),
+                    QuotaWindow {
+                        period: QuotaPeriod::Other {
+                            detail: "seven_day_opus".into()
+                        },
+                        used_fraction: None,
+                        resets_at_epoch_seconds: 1796729400,
+                        status: QuotaStatus::Exhausted,
+                    },
+                ]
+            }])
         );
     }
 
@@ -300,11 +308,9 @@ mod tests {
 
         assert_eq!(
             events,
-            Ok(vec![AgentEvent::Quota(vec![window(
-                QuotaPeriod::FiveHours,
-                0.1,
-                QuotaStatus::Allowed
-            )])])
+            Ok(vec![AgentEvent::Quota {
+                windows: vec![window(QuotaPeriod::FiveHours, 0.1, QuotaStatus::Allowed)]
+            }])
         );
     }
 }

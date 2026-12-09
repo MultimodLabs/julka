@@ -389,9 +389,9 @@ mod tests {
 
         assert_eq!(
             session.next_output().await.unwrap(),
-            Some(SessionOutput::Events(vec![AgentEvent::StateChanged(
-                AgentState::Working
-            )]))
+            Some(SessionOutput::Events(vec![AgentEvent::StateChanged {
+                state: AgentState::Working
+            }]))
         );
     }
 
@@ -416,9 +416,9 @@ mod tests {
         ));
         assert_eq!(
             session.next_output().await.unwrap(),
-            Some(SessionOutput::Events(vec![AgentEvent::StateChanged(
-                AgentState::Idle
-            )]))
+            Some(SessionOutput::Events(vec![AgentEvent::StateChanged {
+                state: AgentState::Idle
+            }]))
         );
     }
 

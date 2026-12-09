@@ -22,9 +22,9 @@ pub(super) fn tool_results(message: &Value) -> Result<Vec<AgentEvent>, DecodeErr
 
 fn assistant_event(block: &Value) -> Result<Option<AgentEvent>, DecodeError> {
     match block["type"].as_str() {
-        Some("text") => Ok(Some(AgentEvent::AssistantText(required(
-            block, "text", "text",
-        )?))),
+        Some("text") => Ok(Some(AgentEvent::AssistantText {
+            text: required(block, "text", "text")?,
+        })),
         Some("tool_use") => Ok(Some(AgentEvent::ToolCall {
             id: required(block, "id", "tool call")?,
             name: required(block, "name", "tool call")?,
@@ -76,7 +76,12 @@ mod tests {
 
         let events = ClaudeStreamDecoder.decode(line);
 
-        assert_eq!(events, Ok(vec![AgentEvent::AssistantText("Done.".into())]));
+        assert_eq!(
+            events,
+            Ok(vec![AgentEvent::AssistantText {
+                text: "Done.".into()
+            }])
+        );
     }
 
     #[test]
@@ -199,7 +204,9 @@ mod tests {
         assert_eq!(
             events,
             Ok(vec![
-                AgentEvent::AssistantText("Reading it.".into()),
+                AgentEvent::AssistantText {
+                    text: "Reading it.".into()
+                },
                 AgentEvent::ToolCall {
                     id: "t1".into(),
                     name: "Read".into(),

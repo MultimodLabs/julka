@@ -13,7 +13,7 @@ pub(super) fn system_event(message: &Value) -> Result<Option<AgentEvent>, Decode
         })),
         Some("session_state_changed") => {
             Ok(session_state(&required(message, "state", "session state")?)
-                .map(AgentEvent::StateChanged))
+                .map(|state| AgentEvent::StateChanged { state }))
         }
         _ => Ok(None),
     }
@@ -42,7 +42,9 @@ mod tests {
 
         assert_eq!(
             events,
-            Ok(vec![AgentEvent::StateChanged(AgentState::Working)])
+            Ok(vec![AgentEvent::StateChanged {
+                state: AgentState::Working
+            }])
         );
     }
 
@@ -52,7 +54,12 @@ mod tests {
 
         let events = ClaudeStreamDecoder.decode(line);
 
-        assert_eq!(events, Ok(vec![AgentEvent::StateChanged(AgentState::Idle)]));
+        assert_eq!(
+            events,
+            Ok(vec![AgentEvent::StateChanged {
+                state: AgentState::Idle
+            }])
+        );
     }
 
     #[test]
@@ -94,7 +101,9 @@ mod tests {
 
         assert_eq!(
             events,
-            Ok(vec![AgentEvent::StateChanged(AgentState::WaitingForUser)])
+            Ok(vec![AgentEvent::StateChanged {
+                state: AgentState::WaitingForUser
+            }])
         );
     }
 
