@@ -36,6 +36,11 @@ pub trait AgentProcess: Send {
     fn stop(&mut self) -> impl Future<Output = io::Result<()>> + Send;
 }
 
+pub trait AgentHandle: Send + 'static {
+    fn error_output(&self) -> Vec<String>;
+    fn stop(&mut self) -> impl Future<Output = io::Result<()>> + Send;
+}
+
 const KEPT_ERROR_LINES: usize = 20;
 const READER_GRACE: Duration = Duration::from_millis(500);
 const DEFAULT_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -71,6 +76,21 @@ impl ProcessRunner for SystemProcessRunner {
     type Process = SystemProcess;
 
     async fn start(&self, command: &CommandSpec) -> io::Result<SystemProcess> {
+        let (tree, stdin, stdout) = self.spawn(command)?;
+        Ok(SystemProcess {
+            tree,
+            stdin: Some(stdin),
+            output: read_lines_from(stdout),
+            write_timeout: self.write_timeout,
+        })
+    }
+}
+
+impl SystemProcessRunner {
+    pub(crate) fn spawn(
+        &self,
+        command: &CommandSpec,
+    ) -> io::Result<(ProcessTree, ChildStdin, ChildStdout)> {
         let mut child = agent_command(command).spawn()?;
         let stdin = child.stdin().take().expect("stdin is piped");
         let stdout = child.stdout().take().expect("stdout is piped");
@@ -80,16 +100,14 @@ impl ProcessRunner for SystemProcessRunner {
             BufReader::new(stderr),
             error_output.clone(),
         ));
-        Ok(SystemProcess {
+        let tree = ProcessTree {
             child,
-            stdin: Some(stdin),
-            output: read_lines_from(stdout),
             error_output,
             error_reader: Some(error_reader),
             stop_grace: self.stop_grace,
-            write_timeout: self.write_timeout,
             stopped: false,
-        })
+        };
+        Ok((tree, stdin, stdout))
     }
 }
 
@@ -215,23 +233,41 @@ fn closed_input() -> io::Error {
     )
 }
 
-pub struct SystemProcess {
+pub struct ProcessTree {
     child: Box<dyn ChildWrapper>,
-    stdin: Option<ChildStdin>,
-    output: OutputLines,
     error_output: Arc<Mutex<VecDeque<String>>>,
     error_reader: Option<JoinHandle<()>>,
     stop_grace: Duration,
-    write_timeout: Duration,
     stopped: bool,
 }
 
-impl SystemProcess {
-    async fn finish_reading_output(&mut self) {
-        let _ = timeout(READER_GRACE, &mut self.output.reader).await;
-        self.output.reader.abort();
+impl AgentHandle for ProcessTree {
+    fn error_output(&self) -> Vec<String> {
+        self.error_output
+            .lock()
+            .expect("error output lock")
+            .iter()
+            .cloned()
+            .collect()
     }
 
+    async fn stop(&mut self) -> io::Result<()> {
+        if self.stopped {
+            return Ok(());
+        }
+        let half_grace = self.stop_grace / 2;
+        if !self.exits_within(half_grace).await {
+            self.ask_to_terminate()?;
+            self.exits_within(half_grace).await;
+        }
+        self.end().await?;
+        self.stopped = true;
+        self.finish_reading_errors().await;
+        Ok(())
+    }
+}
+
+impl ProcessTree {
     async fn finish_reading_errors(&mut self) {
         if let Some(reader) = self.error_reader.as_mut() {
             let _ = timeout(READER_GRACE, reader).await;
@@ -239,7 +275,7 @@ impl SystemProcess {
         self.error_reader = None;
     }
 
-    async fn agent_exits_within(&mut self, grace: Duration) -> bool {
+    async fn exits_within(&mut self, grace: Duration) -> bool {
         matches!(
             timeout(grace, self.child.inner_mut().wait()).await,
             Ok(Ok(_))
@@ -252,9 +288,32 @@ impl SystemProcess {
         Ok(())
     }
 
-    async fn end_process_tree(&mut self) -> io::Result<()> {
+    async fn end(&mut self) -> io::Result<()> {
         self.child.start_kill().or_else(already_gone)?;
         self.child.wait().await.map(drop)
+    }
+}
+
+impl Drop for ProcessTree {
+    fn drop(&mut self) {
+        if !self.stopped {
+            let _ = self.child.start_kill();
+        }
+        self.error_reader.iter().for_each(JoinHandle::abort);
+    }
+}
+
+pub struct SystemProcess {
+    tree: ProcessTree,
+    stdin: Option<ChildStdin>,
+    output: OutputLines,
+    write_timeout: Duration,
+}
+
+impl SystemProcess {
+    async fn finish_reading_output(&mut self) {
+        let _ = timeout(READER_GRACE, &mut self.output.reader).await;
+        self.output.reader.abort();
     }
 }
 
@@ -262,7 +321,7 @@ impl AgentProcess for SystemProcess {
     async fn read_line(&mut self) -> io::Result<Option<String>> {
         let line = self.output.received.recv().await.transpose()?;
         if line.is_none() {
-            self.finish_reading_errors().await;
+            self.tree.finish_reading_errors().await;
         }
         Ok(line)
     }
@@ -277,39 +336,23 @@ impl AgentProcess for SystemProcess {
     }
 
     fn error_output(&self) -> Vec<String> {
-        self.error_output
-            .lock()
-            .expect("error output lock")
-            .iter()
-            .cloned()
-            .collect()
+        self.tree.error_output()
     }
 
     async fn stop(&mut self) -> io::Result<()> {
-        if self.stopped {
+        if self.tree.stopped {
             return Ok(());
         }
         self.stdin.take();
-        let half_grace = self.stop_grace / 2;
-        if !self.agent_exits_within(half_grace).await {
-            self.ask_to_terminate()?;
-            self.agent_exits_within(half_grace).await;
-        }
-        self.end_process_tree().await?;
+        self.tree.stop().await?;
         self.finish_reading_output().await;
-        self.stopped = true;
-        self.finish_reading_errors().await;
         Ok(())
     }
 }
 
 impl Drop for SystemProcess {
     fn drop(&mut self) {
-        if !self.stopped {
-            let _ = self.child.start_kill();
-        }
         self.output.reader.abort();
-        self.error_reader.iter().for_each(JoinHandle::abort);
     }
 }
 
