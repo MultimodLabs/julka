@@ -11,14 +11,7 @@ use std::fmt;
 )]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DecodeError {
-    InvalidJson {
-        reason: String,
-        line_start: String,
-    },
-    MissingField {
-        element: &'static str,
-        field: &'static str,
-    },
+    InvalidJson { reason: String, line_start: String },
 }
 
 const LINE_START_LENGTH: usize = 80;
@@ -45,9 +38,6 @@ impl fmt::Display for DecodeError {
             Self::InvalidJson { reason, line_start } => {
                 write!(formatter, "invalid JSON ({reason}) in line: {line_start}")
             }
-            Self::MissingField { element, field } => {
-                write!(formatter, "{element} is missing `{field}`")
-            }
         }
     }
 }
@@ -57,15 +47,6 @@ impl std::error::Error for DecodeError {}
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn decode_error_names_the_missing_field() {
-        let error = DecodeError::MissingField {
-            element: "tool call",
-            field: "id",
-        };
-        assert_eq!(error.to_string(), "tool call is missing `id`");
-    }
 
     #[test]
     fn invalid_json_error_shows_the_reason_and_the_line() {
