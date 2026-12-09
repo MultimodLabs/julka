@@ -169,14 +169,7 @@ mod tests {
                 .start(SESSION, &command(), setup())
                 .await
                 .unwrap();
-            assert_eq!(
-                self.next().await,
-                agent_says(AgentEvent::SessionStarted {
-                    session_id: "s1".into(),
-                    model: String::new(),
-                    models: vec![],
-                })
-            );
+            assert_eq!(self.next().await, agent_says(agent.started_event()));
             assert_eq!(self.next().await, state(AgentState::Idle));
             log
         }
@@ -732,6 +725,195 @@ mod tests {
         let started = bench.supervisor.start(SESSION, &command(), setup()).await;
 
         assert!(matches!(started, Err(StartError::Open { .. })));
+    }
+
+    #[tokio::test]
+    async fn a_session_starts_with_the_models_its_agent_offers() {
+        let mut bench = Bench::new();
+
+        bench.start(&FakeAgent::offering_models()).await;
+    }
+
+    #[tokio::test]
+    async fn choosing_a_model_tells_the_agent_and_publishes_it() {
+        let mut bench = Bench::new();
+        let agent = FakeAgent::offering_models();
+        bench.start(&agent).await;
+
+        bench.order(SessionOrder::ChooseModel {
+            model: "haiku".into(),
+        });
+
+        assert_eq!(
+            bench.next().await,
+            agent_says(AgentEvent::ModelChanged {
+                model: "haiku".into()
+            })
+        );
+        assert!(agent.seen().contains(&Seen::Model("haiku".into())));
+    }
+
+    #[tokio::test]
+    async fn a_model_cannot_be_chosen_while_the_agent_works() {
+        let mut bench = Bench::new();
+        let agent = FakeAgent::offering_models();
+        agent.plays(vec![]);
+        bench.start(&agent).await;
+        bench.order(prompt("go"));
+        assert_eq!(bench.next().await, state(AgentState::Working));
+        let choose = SessionOrder::ChooseModel {
+            model: "haiku".into(),
+        };
+
+        bench.order(choose.clone());
+
+        assert_eq!(
+            bench.next().await,
+            SessionChange::OrderFailed {
+                order: choose,
+                reason: "the agent is still working".into(),
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_model_the_agent_does_not_confirm_is_reported() {
+        let mut bench = Bench::new();
+        bench.start(&FakeAgent::offering_models()).await;
+        let choose = SessionOrder::ChooseModel {
+            model: "unconfirmed".into(),
+        };
+
+        bench.order(choose.clone());
+
+        assert_eq!(
+            bench.next().await,
+            SessionChange::OrderFailed {
+                order: choose,
+                reason: "the agent did not confirm the model".into(),
+            }
+        );
+    }
+
+    fn choose(model: &str) -> SessionOrder {
+        SessionOrder::ChooseModel {
+            model: model.into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_prompt_waits_for_the_model_change_to_finish() {
+        let mut bench = Bench::new();
+        bench.start(&FakeAgent::offering_models()).await;
+
+        bench.order(choose("slow"));
+        bench.order(prompt("go"));
+
+        assert_eq!(
+            bench.next().await,
+            SessionChange::OrderFailed {
+                order: prompt("go"),
+                reason: "the agent is changing its model".into(),
+            }
+        );
+        assert_eq!(
+            bench.next().await,
+            agent_says(AgentEvent::ModelChanged {
+                model: "slow".into()
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_second_model_change_waits_for_the_first() {
+        let mut bench = Bench::new();
+        bench.start(&FakeAgent::offering_models()).await;
+
+        bench.order(choose("slow"));
+        bench.order(choose("haiku"));
+
+        assert_eq!(
+            bench.next().await,
+            SessionChange::OrderFailed {
+                order: choose("haiku"),
+                reason: "the agent is changing its model".into(),
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_model_change_still_pending_when_the_session_ends_is_reported() {
+        let mut bench = Bench::new();
+        bench.start(&FakeAgent::offering_models()).await;
+
+        bench.order(choose("slow"));
+        bench.order(SessionOrder::Stop);
+
+        assert_eq!(
+            bench.next().await,
+            SessionChange::OrderFailed {
+                order: choose("slow"),
+                reason: "the session has ended".into(),
+            }
+        );
+        assert!(matches!(bench.next().await, SessionChange::Ended { .. }));
+    }
+
+    #[tokio::test]
+    async fn a_model_the_agent_does_not_switch_to_is_reported_with_the_one_it_kept() {
+        let mut bench = Bench::new();
+        bench.start(&FakeAgent::offering_models()).await;
+
+        bench.order(choose("stubborn"));
+
+        assert_eq!(
+            bench.next().await,
+            agent_says(AgentEvent::ModelChanged {
+                model: "opus".into()
+            })
+        );
+        assert_eq!(
+            bench.next().await,
+            SessionChange::OrderFailed {
+                order: choose("stubborn"),
+                reason: "the agent kept opus".into(),
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_model_the_agent_refuses_is_reported() {
+        let mut bench = Bench::new();
+        bench.start(&FakeAgent::offering_models()).await;
+        let choose = SessionOrder::ChooseModel {
+            model: "gpt".into(),
+        };
+
+        bench.order(choose.clone());
+
+        assert!(matches!(
+            bench.next().await,
+            SessionChange::OrderFailed { order, .. } if order == choose
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_model_cannot_be_chosen_on_an_agent_that_offers_none() {
+        let mut bench = Bench::new();
+        bench.start(&FakeAgent::default()).await;
+        let choose = SessionOrder::ChooseModel {
+            model: "haiku".into(),
+        };
+
+        bench.order(choose.clone());
+
+        assert_eq!(
+            bench.next().await,
+            SessionChange::OrderFailed {
+                order: choose,
+                reason: "this agent does not let Julka choose a model".into(),
+            }
+        );
     }
 
     #[tokio::test]

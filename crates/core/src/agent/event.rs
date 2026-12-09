@@ -47,6 +47,9 @@ pub enum AgentEvent {
     Quota {
         windows: Vec<QuotaWindow>,
     },
+    ModelChanged {
+        model: String,
+    },
     PromptCompleted {
         outcome: PromptOutcome,
         cost_usd: Option<f64>,

@@ -341,7 +341,8 @@ describe('conversation', () => {
   it('ignores the events it does not show', () => {
     const ignored = after(
       agent({ type: 'session_started', sessionId: 's', model: 'haiku', models: [] }),
-      agent({ type: 'quota', windows: [] })
+      agent({ type: 'quota', windows: [] }),
+      agent({ type: 'model_changed', model: 'haiku' })
     );
 
     expect(ignored).toEqual(emptyConversation);

@@ -9,8 +9,9 @@ use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
     CancelNotification, InitializeRequest, InitializeResponse, NewSessionRequest,
     NewSessionResponse, PermissionOption, PermissionOptionKind, PromptRequest, PromptResponse,
-    RequestPermissionOutcome, RequestPermissionRequest, SessionId, SessionNotification, StopReason,
-    ToolCallUpdate,
+    RequestPermissionOutcome, RequestPermissionRequest, SessionConfigOption,
+    SessionConfigOptionCategory, SessionConfigSelectOption, SessionId, SessionNotification,
+    SetSessionConfigOptionRequest, SetSessionConfigOptionResponse, StopReason, ToolCallUpdate,
 };
 use agent_client_protocol::{
     Agent, Channel, Client, ConnectTo, DynConnectTo, Error, UntypedMessage,
@@ -20,6 +21,7 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use crate::acp::AgentLauncher;
+use crate::agent::{AgentEvent, ModelChoice};
 use crate::process::{AgentHandle, CommandSpec};
 
 pub(crate) enum Step {
@@ -37,6 +39,7 @@ pub(crate) enum Step {
 pub(crate) enum Seen {
     NewSession(PathBuf),
     Prompt(String),
+    Model(String),
     Answer(RequestPermissionOutcome),
     Refusal(String),
     Cancel,
@@ -50,10 +53,23 @@ pub(crate) struct FakeAgent {
     broken: Option<Arc<Notify>>,
     refuses_sessions: bool,
     silent: bool,
+    offers_models: bool,
 }
 
 pub(crate) fn tool_call(id: &str) -> Value {
     json!({"toolCallId": id, "name": "Bash", "title": "Run tests", "rawInput": {"command": "cargo test"}})
+}
+
+const OFFERED_MODELS: [&str; 2] = ["opus", "haiku"];
+
+fn model_options(current: &str) -> Vec<SessionConfigOption> {
+    let models: Vec<SessionConfigSelectOption> = OFFERED_MODELS
+        .map(|model| SessionConfigSelectOption::new(model, model))
+        .into();
+    vec![
+        SessionConfigOption::select("model", "Model", current.to_owned(), models)
+            .category(SessionConfigOptionCategory::Model),
+    ]
 }
 
 pub(crate) fn options() -> Vec<PermissionOption> {
@@ -71,6 +87,30 @@ impl FakeAgent {
         Self {
             refuses_sessions: true,
             ..Self::default()
+        }
+    }
+
+    pub(crate) fn offering_models() -> Self {
+        Self {
+            offers_models: true,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn started_event(&self) -> AgentEvent {
+        let (model, models) = if self.offers_models {
+            let models = OFFERED_MODELS.map(|model| ModelChoice {
+                id: model.into(),
+                name: model.into(),
+            });
+            ("opus", models.into())
+        } else {
+            ("", vec![])
+        };
+        AgentEvent::SessionStarted {
+            session_id: "s1".into(),
+            model: model.into(),
+            models,
         }
     }
 
@@ -117,7 +157,8 @@ impl FakeAgent {
     }
 
     async fn serve(self, channel: Channel) -> Result<(), Error> {
-        let (on_new, on_prompt, on_cancel) = (self.clone(), self.clone(), self.clone());
+        let (on_new, on_prompt, on_cancel, on_model) =
+            (self.clone(), self.clone(), self.clone(), self.clone());
         let quit = self.quit.clone();
         Agent
             .v1()
@@ -136,7 +177,8 @@ impl FakeAgent {
                     if on_new.refuses_sessions {
                         return responder.respond_with_error(Error::auth_required());
                     }
-                    responder.respond(NewSessionResponse::new("s1"))
+                    let models = on_new.offers_models.then(|| model_options("opus"));
+                    responder.respond(NewSessionResponse::new("s1").config_options(models))
                 },
                 on_receive_request!(),
             )
@@ -193,6 +235,32 @@ impl FakeAgent {
                         }
                         pending().await
                     })
+                },
+                on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |request: SetSessionConfigOptionRequest, responder, _client| {
+                    let chosen = request.value.as_value_id().unwrap().to_string();
+                    on_model.saw(Seen::Model(chosen.clone()));
+                    match chosen.as_str() {
+                        "unconfirmed" => {
+                            return responder.respond(SetSessionConfigOptionResponse::new(vec![]));
+                        }
+                        "stubborn" => {
+                            return responder
+                                .respond(SetSessionConfigOptionResponse::new(model_options("opus")));
+                        }
+                        "slow" => {
+                            tokio::time::sleep(Duration::from_millis(300)).await;
+                            return responder
+                                .respond(SetSessionConfigOptionResponse::new(model_options("slow")));
+                        }
+                        _ => {}
+                    }
+                    if !OFFERED_MODELS.contains(&chosen.as_str()) {
+                        return responder.respond_with_error(Error::invalid_params());
+                    }
+                    responder.respond(SetSessionConfigOptionResponse::new(model_options(&chosen)))
                 },
                 on_receive_request!(),
             )

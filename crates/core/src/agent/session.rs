@@ -25,6 +25,7 @@ pub enum SessionOrder {
     SendPrompt { text: String },
     Allow { request_id: String },
     Deny { request_id: String, message: String },
+    ChooseModel { model: String },
     Stop,
 }
 

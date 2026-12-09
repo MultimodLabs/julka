@@ -3,9 +3,9 @@ use std::path::PathBuf;
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
-    InitializeRequest, LoadSessionRequest, Meta, NewSessionRequest, SessionConfigKind,
-    SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelect, SessionConfigValueId,
-    SessionId, SetSessionConfigOptionRequest, SetSessionModeRequest,
+    InitializeRequest, LoadSessionRequest, Meta, NewSessionRequest, SessionConfigId,
+    SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelect,
+    SessionConfigValueId, SessionId, SetSessionConfigOptionRequest, SetSessionModeRequest,
 };
 use agent_client_protocol::v1::{ActiveSession, ConnectionTo};
 use agent_client_protocol::{Agent, Error};
@@ -27,6 +27,7 @@ pub struct OpenedSession {
     pub session: ActiveSession<'static, Agent>,
     pub model: Option<String>,
     pub models: Vec<ModelChoice>,
+    pub model_option: Option<SessionConfigId>,
 }
 
 #[derive(Debug)]
@@ -84,6 +85,7 @@ pub async fn open(
         models: offered
             .map(|(_, select)| listed(&serde_json::to_value(&select.options).unwrap_or_default()))
             .unwrap_or_default(),
+        model_option: offered.map(|(option, _)| option.id.clone()),
     })
 }
 
@@ -154,6 +156,11 @@ async fn choose_model(
         .block_task()
         .await?;
     Ok(Some(chosen.config_options))
+}
+
+pub(crate) fn chosen_model(config: &[SessionConfigOption]) -> Option<(SessionConfigId, String)> {
+    model_choice(config)
+        .map(|(option, select)| (option.id.clone(), select.current_value.to_string()))
 }
 
 fn model_choice(

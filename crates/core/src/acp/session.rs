@@ -3,18 +3,21 @@ use std::time::Duration;
 
 use agent_client_protocol::v1::schema::{
     CancelNotification, PermissionOption, RequestPermissionOutcome, RequestPermissionRequest,
-    RequestPermissionResponse, SessionNotification, StopReason,
+    RequestPermissionResponse, SessionConfigId, SessionConfigValueId, SessionNotification,
+    SetSessionConfigOptionRequest, SetSessionConfigOptionResponse, StopReason,
 };
 use agent_client_protocol::v1::{ActiveSession, ConnectionTo, Dispatch, SessionMessage};
 use agent_client_protocol::{
     Agent, Client, DynConnectTo, Error, Raw, Responder, is_connection_terminated,
     is_incoming_transport_closed,
 };
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
-use crate::acp::{Decision, SessionSetup, UpdateTranslator, answer, open, permission_requested};
+use crate::acp::{
+    Decision, SessionSetup, UpdateTranslator, answer, chosen_model, open, permission_requested,
+};
 use crate::agent::registry::SessionRegistry;
 use crate::agent::{
     AgentEvent, AgentState, SessionChange, SessionId, SessionOrder, SessionUpdate, StartError,
@@ -79,7 +82,7 @@ impl<H: AgentHandle> SessionActor<H> {
                     state: AgentState::Idle,
                 });
                 let _ = opened.take().map(|opened| opened.send(Ok(())));
-                Conversation::new(publisher.clone())
+                Conversation::new(publisher.clone(), session.model_option)
                     .drive(&agent, session.session, &mut orders)
                     .await
             })
@@ -171,20 +174,45 @@ struct Conversation {
     translator: UpdateTranslator,
     permissions: HashMap<String, PendingPermission>,
     working: bool,
+    model_option: Option<SessionConfigId>,
+    pending_model: Option<SessionOrder>,
+    model_answers: UnboundedSender<ModelAnswer>,
+    answered_models: UnboundedReceiver<ModelAnswer>,
 }
 
 impl Conversation {
-    fn new(publisher: Publisher) -> Self {
+    fn new(publisher: Publisher, model_option: Option<SessionConfigId>) -> Self {
+        let (model_answers, answered_models) = unbounded_channel();
         Self {
             publisher,
             translator: UpdateTranslator::default(),
             permissions: HashMap::new(),
             working: false,
+            model_option,
+            pending_model: None,
+            model_answers,
+            answered_models,
         }
     }
 
     async fn drive(
         mut self,
+        agent: &ConnectionTo<Agent>,
+        session: ActiveSession<'static, Agent>,
+        orders: &mut UnboundedReceiver<SessionOrder>,
+    ) -> Result<Ending, Error> {
+        let ending = self.converse(agent, session, orders).await;
+        if let Some(order) = self.pending_model.take() {
+            self.publisher.publish(SessionChange::OrderFailed {
+                order,
+                reason: "the session has ended".into(),
+            });
+        }
+        ending
+    }
+
+    async fn converse(
+        &mut self,
         agent: &ConnectionTo<Agent>,
         mut session: ActiveSession<'static, Agent>,
         orders: &mut UnboundedReceiver<SessionOrder>,
@@ -192,6 +220,7 @@ impl Conversation {
         loop {
             tokio::select! {
                 biased;
+                Some(answer) = self.answered_models.recv() => self.model_answered(answer),
                 message = session.read_update() => self.receive(message?),
                 () = agent.incoming_closed() => return Ok(Ending::Crashed("the agent quit unexpectedly".into())),
                 order = orders.recv() => {
@@ -283,10 +312,76 @@ impl Conversation {
             SessionOrder::SendPrompt { text } => self.prompt(session, text),
             SessionOrder::Allow { request_id } => self.answer(request_id, Decision::Allow),
             SessionOrder::Deny { request_id, .. } => self.answer(request_id, Decision::Deny),
+            SessionOrder::ChooseModel { model } => {
+                self.choose_model(agent, session, order.clone(), model)
+            }
             SessionOrder::Stop => {
                 self.cancel_turn(agent, session);
                 Ok(Flow::Stop)
             }
+        }
+    }
+
+    fn choose_model(
+        &mut self,
+        agent: &ConnectionTo<Agent>,
+        session: &ActiveSession<'static, Agent>,
+        order: SessionOrder,
+        model: &str,
+    ) -> Result<Flow, Refusal> {
+        if self.working {
+            return Err("the agent is still working".into());
+        }
+        if self.pending_model.is_some() {
+            return Err(CHANGING_MODEL.into());
+        }
+        let option = self
+            .model_option
+            .clone()
+            .ok_or("this agent does not let Julka choose a model")?;
+        let answers = self.model_answers.clone();
+        let requested = model.to_owned();
+        let pending = order.clone();
+        let asked = agent
+            .send_request(SetSessionConfigOptionRequest::new(
+                session.session_id().clone(),
+                option,
+                SessionConfigValueId::new(requested.clone()),
+            ))
+            .on_receiving_result(async move |result| {
+                let _ = answers.send(ModelAnswer {
+                    order: pending,
+                    requested,
+                    result,
+                });
+                Ok(())
+            });
+        asked?;
+        self.pending_model = Some(order);
+        Ok(Flow::Continue)
+    }
+
+    fn model_answered(&mut self, answer: ModelAnswer) {
+        self.pending_model = None;
+        let chosen = answer
+            .result
+            .map(|response| chosen_model(&response.config_options));
+        let refusal = match chosen {
+            Ok(Some((option, model))) => {
+                self.model_option = Some(option);
+                self.publisher.agent(AgentEvent::ModelChanged {
+                    model: model.clone(),
+                });
+                (model != answer.requested).then(|| format!("the agent kept {model}"))
+            }
+            Ok(None) => Some("the agent did not confirm the model".into()),
+            Err(error) => Some(error.to_string()),
+        };
+        if let Some(reason) = refusal {
+            self.publisher.publish(SessionChange::OrderFailed {
+                order: answer.order,
+                reason,
+            });
         }
     }
 
@@ -297,6 +392,9 @@ impl Conversation {
     ) -> Result<Flow, Refusal> {
         if self.working {
             return Err("the agent is still working".into());
+        }
+        if self.pending_model.is_some() {
+            return Err(CHANGING_MODEL.into());
         }
         session.send_prompt(text)?;
         self.working = true;
@@ -354,6 +452,14 @@ impl Conversation {
                 .agent(AgentEvent::RequestCancelled { request_id });
         }
     }
+}
+
+const CHANGING_MODEL: &str = "the agent is changing its model";
+
+struct ModelAnswer {
+    order: SessionOrder,
+    requested: String,
+    result: Result<SetSessionConfigOptionResponse, Error>,
 }
 
 fn connection_ended(error: &Error) -> bool {
