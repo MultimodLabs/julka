@@ -264,6 +264,9 @@ importers:
       shadcn-svelte:
         specifier: ^1.8.2
         version: 1.8.2(svelte@5.60.2(@typescript-eslint/types@8.74.0))
+      stick-to-bottom-svelte:
+        specifier: ^1.0.4
+        version: 1.0.4(svelte@5.60.2(@typescript-eslint/types@8.74.0))
       streamdown-svelte:
         specifier: ^3.0.6
         version: 3.0.6(@types/mdast@4.0.4)(micromark-util-types@2.0.3)(micromark@4.0.3)(svelte@5.60.2(@typescript-eslint/types@8.74.0))
@@ -2481,6 +2484,11 @@ packages:
 
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
+
+  stick-to-bottom-svelte@1.0.4:
+    resolution: {integrity: sha512-/Q76hU4YiRnnMVGr7SkgngmNycR5vZSTNUPT8092GfpsjWNnwQx75MNKVItmJ8PMGRpxTqYdYFi8bQarfY2XIg==}
+    peerDependencies:
+      svelte: ^5.0.0
 
   streamdown-svelte@3.0.6:
     resolution: {integrity: sha512-RL+tYt0N8OocUH9qJuiiJRe50q31ZM4MiaHQaC1I6wA+J4WpuJd0amNOqbjkjrVKeJlgIs4CX/ELMBqMjF46QQ==}
@@ -5177,6 +5185,10 @@ snapshots:
   space-separated-tokens@2.0.2: {}
 
   std-env@4.3.0: {}
+
+  stick-to-bottom-svelte@1.0.4(svelte@5.60.2(@typescript-eslint/types@8.74.0)):
+    dependencies:
+      svelte: 5.60.2(@typescript-eslint/types@8.74.0)
 
   streamdown-svelte@3.0.6(@types/mdast@4.0.4)(micromark-util-types@2.0.3)(micromark@4.0.3)(svelte@5.60.2(@typescript-eslint/types@8.74.0)):
     dependencies:
