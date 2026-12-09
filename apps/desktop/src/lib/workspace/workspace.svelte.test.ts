@@ -322,6 +322,32 @@ describe('workspace', () => {
     expect(rowsOf(workspace)).toEqual(['open Fix the build']);
   });
 
+  it('keeps the order of past sessions when the agent dates them again', async () => {
+    const { backend, workspace } = await withPast('Fix the build', 'Add tests', 'Bump deps');
+    backend.pastSessions = [
+      { id: 's-3', title: 'Bump deps', updatedAt: '2026-12-10T12:00:00Z' },
+      { id: 's-1', title: 'Fix the build', updatedAt: null },
+      { id: 's-2', title: 'Add tests', updatedAt: null }
+    ];
+
+    await workspace.refreshPast('/code/julka');
+
+    expect(rowsOf(workspace)).toEqual(['past s-1', 'past s-2', 'past s-3']);
+    expect(workspace.pastSessionsOf('/code/julka')?.[2].updatedAt).toBe('2026-12-10T12:00:00Z');
+  });
+
+  it('adds past sessions it did not know above the others and drops the ones gone', async () => {
+    const { backend, workspace } = await withPast('Fix the build', 'Add tests');
+    backend.pastSessions = [
+      { id: 's-new', title: 'Write docs', updatedAt: null },
+      { id: 's-2', title: 'Add tests', updatedAt: null }
+    ];
+
+    await workspace.refreshPast('/code/julka');
+
+    expect(rowsOf(workspace)).toEqual(['past s-new', 'past s-2']);
+  });
+
   it('lists only open sessions until the past ones are loaded', async () => {
     const { workspace } = setup();
     await workspace.addProject('/code/julka');

@@ -183,7 +183,7 @@ export class Workspace {
       !this.projects.some((project) => project.path === path);
     if (stale) return;
     if ('sessions' in answer) {
-      this.past.set(path, answer.sessions);
+      this.past.set(path, inKnownOrder(this.past.get(path) ?? [], answer.sessions));
       this.pastFailures.delete(path);
     } else {
       this.pastFailures.set(path, answer.failure);
@@ -297,6 +297,12 @@ export class Workspace {
     const known = this.past.get(path)?.find((past) => past.id === resume);
     return known ?? { id: resume, title: null, updatedAt: null };
   }
+}
+
+function inKnownOrder(known: PastSession[], listed: PastSession[]): PastSession[] {
+  const unknown = listed.filter((past) => !known.some((seen) => seen.id === past.id));
+  const kept = known.flatMap((seen) => listed.find((past) => past.id === seen.id) ?? []);
+  return [...unknown, ...kept];
 }
 
 async function stopIfRunning(session: Session): Promise<void> {
