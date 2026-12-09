@@ -1,6 +1,6 @@
 use std::fmt;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use agent_client_protocol::schema::ProtocolVersion;
@@ -43,7 +43,7 @@ impl From<Error> for ListError {
 pub(crate) async fn list_sessions<L: AgentLauncher>(
     launcher: &L,
     command: &CommandSpec,
-    cwd: &Path,
+    folders: &[PathBuf],
     answer_timeout: Duration,
 ) -> Result<Vec<PastSession>, ListError> {
     let (transport, mut handle) = launcher.launch(command).await.map_err(ListError::Launch)?;
@@ -51,31 +51,60 @@ pub(crate) async fn list_sessions<L: AgentLauncher>(
         .v1()
         .name("julka")
         .connect_with(transport, async |agent: ConnectionTo<Agent>| {
-            Ok(timeout(answer_timeout, every_page(&agent, cwd)).await)
+            Ok(every_folder(&agent, folders, answer_timeout).await)
         })
         .await;
     let _ = handle.stop().await;
-    listed
-        .map_err(ListError::Agent)
-        .and_then(|within| within.unwrap_or(Err(ListError::TimedOut)))
+    listed.map_err(ListError::Agent).and_then(|listed| listed)
+}
+
+async fn every_folder(
+    agent: &ConnectionTo<Agent>,
+    folders: &[PathBuf],
+    answer_timeout: Duration,
+) -> Result<Vec<PastSession>, ListError> {
+    within(answer_timeout, can_list(agent)).await?;
+    let mut sessions: Vec<PastSession> = Vec::new();
+    for (index, folder) in folders.iter().enumerate() {
+        match within(answer_timeout, every_page(agent, folder)).await {
+            Ok(listed) => sessions.extend(
+                listed
+                    .into_iter()
+                    .filter(|session| sessions.iter().all(|known| known.id != session.id))
+                    .collect::<Vec<_>>(),
+            ),
+            Err(error) if index == 0 => return Err(error),
+            Err(_) => {}
+        }
+    }
+    sessions.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    Ok(sessions)
+}
+
+async fn within<T>(
+    answer_timeout: Duration,
+    answer: impl Future<Output = Result<T, ListError>>,
+) -> Result<T, ListError> {
+    timeout(answer_timeout, answer)
+        .await
+        .unwrap_or(Err(ListError::TimedOut))
+}
+
+async fn can_list(agent: &ConnectionTo<Agent>) -> Result<(), ListError> {
+    let initialized = agent
+        .send_request(InitializeRequest::new(ProtocolVersion::V1))
+        .block_task()
+        .await?;
+    match initialized.agent_capabilities.session_capabilities.list {
+        Some(_) => Ok(()),
+        None => Err(ListError::CannotList),
+    }
 }
 
 async fn every_page(
     agent: &ConnectionTo<Agent>,
     cwd: &Path,
 ) -> Result<Vec<PastSession>, ListError> {
-    let initialized = agent
-        .send_request(InitializeRequest::new(ProtocolVersion::V1))
-        .block_task()
-        .await?;
-    if initialized
-        .agent_capabilities
-        .session_capabilities
-        .list
-        .is_none()
-    {
-        return Err(ListError::CannotList);
-    }
     let mut sessions = Vec::new();
     let mut cursor = None;
     loop {
@@ -98,6 +127,7 @@ async fn every_page(
 fn past_session(info: SessionInfo) -> PastSession {
     PastSession {
         id: info.session_id.to_string(),
+        cwd: info.cwd.to_string_lossy().into_owned(),
         title: info.title,
         updated_at: info.updated_at,
     }

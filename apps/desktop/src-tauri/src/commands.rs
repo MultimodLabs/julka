@@ -1,9 +1,9 @@
 use julka_core::acp::Supervisor;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use julka_core::agent::{AgentLaunch, PastSession, SessionId, SessionOrder};
 use julka_core::process::SystemProcessRunner;
-use julka_core::projects::{Project, ProjectRepository};
+use julka_core::projects::{GitWorktrees, Project, ProjectRepository, WorktreeSource};
 use julka_core::providers::AgentProfile;
 use julka_core::providers::claude::ClaudeAcp;
 use tauri::State;
@@ -53,10 +53,22 @@ pub async fn list_sessions(
     working_dir: String,
 ) -> Result<Vec<PastSession>, String> {
     let launch = AgentLaunch::in_dir(&working_dir);
+    let project = PathBuf::from(&working_dir);
+    let folders = tauri::async_runtime::spawn_blocking(move || worktree_folders(&project))
+        .await
+        .map_err(|error| error.to_string())?;
     supervisor
-        .list_sessions(&ClaudeAcp.command(&launch), Path::new(&working_dir))
+        .list_sessions(&ClaudeAcp.command(&launch), &folders)
         .await
         .map_err(|error| error.to_string())
+}
+
+fn worktree_folders(project: &Path) -> Vec<PathBuf> {
+    GitWorktrees
+        .worktrees(project)
+        .into_iter()
+        .map(|worktree| worktree.path)
+        .collect()
 }
 
 #[tauri::command]

@@ -35,6 +35,7 @@ export type ModelChoice = {
 
 export type PastSession = {
 	id: string,
+	cwd: string,
 	title: string | null,
 	updatedAt: string | null,
 };

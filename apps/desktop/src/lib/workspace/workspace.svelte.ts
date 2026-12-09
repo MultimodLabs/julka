@@ -211,7 +211,12 @@ export class Workspace {
     const agentSessionId = ended.agentSessionId;
     return agentSessionId === null
       ? this.startClaude()
-      : this.resume(path, { id: agentSessionId, title: ended.title, updatedAt: null });
+      : this.resume(path, {
+          id: agentSessionId,
+          cwd: ended.workingDir,
+          title: ended.title,
+          updatedAt: null
+        });
   }
 
   async closeSession(id: SessionId): Promise<void> {
@@ -245,7 +250,7 @@ export class Workspace {
 
   private async launch(path: string, past: PastSession | null): Promise<Session> {
     const startedFrom = this.selection();
-    const session = await this.registry.start(path, past);
+    const session = await this.registry.start(past?.cwd ?? path, past);
     if (this.removing.has(path) || !this.projects.some((known) => known.path === path)) {
       await stopIfRunning(session);
       this.registry.forget(session.id);
@@ -295,7 +300,7 @@ export class Workspace {
 
   private pastSession(path: string, resume: string): PastSession {
     const known = this.past.get(path)?.find((past) => past.id === resume);
-    return known ?? { id: resume, title: null, updatedAt: null };
+    return known ?? { id: resume, cwd: path, title: null, updatedAt: null };
   }
 }
 
