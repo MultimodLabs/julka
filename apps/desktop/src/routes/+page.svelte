@@ -1,10 +1,10 @@
 <script lang="ts">
   import ProjectList from '#lib/components/projects/ProjectList.svelte';
+  import PastSessionView from '#lib/components/projects/PastSessionView.svelte';
   import ProjectSessions from '#lib/components/projects/ProjectSessions.svelte';
   import ProjectView from '#lib/components/projects/ProjectView.svelte';
   import type { SessionId } from '#lib/bindings.js';
   import { useFolders, useWorkspace } from '#lib/context.js';
-  import { summaryOf } from '#lib/sessions/status.js';
 
   const workspace = useWorkspace();
   const folders = useFolders();
@@ -47,33 +47,39 @@
 <div class="app">
   <ProjectList
     projects={workspace.projects}
-    selected={workspace.current?.path ?? null}
-    statusOf={(path: string) =>
-      summaryOf(workspace.sessionsOf(path).map((session) => session.status))}
+    current={workspace.current?.path ?? null}
+    projectSelected={workspace.currentSession === null && workspace.currentPast === null}
     onSelect={(path: string) => workspace.select(path)}
-    onNewSession={() => startSession(null)}
+    onNewSession={(path: string) => {
+      workspace.select(path);
+      void startSession(null);
+    }}
     onAdd={addProject}
     onRemove={removeProject}
   >
-    {#snippet sessions()}
-      {#if workspace.current}
-        <ProjectSessions
-          sessions={workspace.sessionsOf(workspace.current.path)}
-          past={workspace.pastSessionsOf(workspace.current.path)}
-          pastFailure={workspace.pastFailureOf(workspace.current.path)}
-          current={workspace.currentSession?.id ?? null}
-          onOpen={(session: SessionId) => workspace.openSession(session)}
-          onClose={closeSession}
-          onResume={(session: string) => startSession(session)}
-        />
-      {/if}
+    {#snippet sessions(path: string)}
+      <ProjectSessions
+        sessions={workspace.sessionsOf(path)}
+        loadsPast={path === workspace.current?.path}
+        past={workspace.pastSessionsOf(path)}
+        pastFailure={workspace.pastFailureOf(path)}
+        selectedSession={workspace.currentSession?.id ?? null}
+        selectedPast={workspace.currentPast?.id ?? null}
+        onOpen={(session: SessionId) => workspace.openSession(session)}
+        onClose={closeSession}
+        onPreview={(session: string) => workspace.previewPast(path, session)}
+      />
     {/snippet}
   </ProjectList>
   <main>
     {#if failure}
       <p class="failure">{failure}</p>
     {/if}
-    {#if workspace.current}
+    {#if workspace.current && workspace.currentPast}
+      {#key workspace.currentPast.id}
+        <PastSessionView past={workspace.currentPast} onResume={startSession} />
+      {/key}
+    {:else if workspace.current}
       {#key workspace.currentSession?.id ?? workspace.current.path}
         <ProjectView
           project={workspace.current}

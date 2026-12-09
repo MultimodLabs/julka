@@ -1,14 +1,15 @@
 <script lang="ts">
-  import StatusDot from '#lib/components/StatusDot.svelte';
-  import type { SessionStatus } from '#lib/sessions/status.js';
+  import Folder from '@lucide/svelte/icons/folder';
+  import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Plus from '@lucide/svelte/icons/plus';
+  import X from '@lucide/svelte/icons/x';
   import type { Snippet } from 'svelte';
   import type { Project } from '#lib/bindings.js';
 
   let {
     projects,
-    selected,
-    statusOf,
+    current,
+    projectSelected,
     sessions,
     onSelect,
     onNewSession,
@@ -16,119 +17,55 @@
     onRemove
   }: {
     projects: Project[];
-    selected: string | null;
-    statusOf: (path: string) => SessionStatus | null;
-    sessions: Snippet;
+    current: string | null;
+    projectSelected: boolean;
+    sessions: Snippet<[string]>;
     onSelect: (path: string) => void;
-    onNewSession: () => void;
+    onNewSession: (path: string) => void;
     onAdd: () => void;
     onRemove: (path: string) => void;
   } = $props();
 </script>
 
-<nav>
-  <h2>Projects</h2>
-  <ul>
+<nav class="flex w-56 shrink-0 flex-col gap-1 border-r border-border p-2 text-sm">
+  <h2 class="mx-2 mt-1 mb-1 text-[11px] text-muted-foreground uppercase">Projects</h2>
+  <ul class="flex flex-1 flex-col overflow-y-auto">
     {#each projects as project (project.path)}
-      <li class={{ selected: project.path === selected }}>
-        <button class="project" title={project.path} onclick={() => onSelect(project.path)}>
-          <StatusDot status={statusOf(project.path)} />
-          {project.name}
-        </button>
-        {#if project.path === selected}
-          <button class="new" title="Start a new session" onclick={onNewSession}>
-            <Plus class="size-3.5" />
-          </button>
-        {/if}
+      <li
+        class={[
+          'group flex items-center rounded border-l-2 border-transparent',
+          project.path === current && projectSelected && 'border-l-primary bg-muted'
+        ]}
+      >
         <button
-          class="remove"
+          class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-2 py-1 text-left"
+          title={project.path}
+          onclick={() => onSelect(project.path)}
+        >
+          {#if project.path === current}
+            <FolderOpen class="size-3.5 shrink-0 text-muted-foreground" />
+          {:else}
+            <Folder class="size-3.5 shrink-0 text-muted-foreground" />
+          {/if}
+          <span class="truncate">{project.name}</span>
+        </button>
+        <button
+          class="invisible border-0 bg-transparent p-1 text-muted-foreground group-focus-within:visible group-hover:visible"
+          title="Start a new session in {project.name}"
+          onclick={() => onNewSession(project.path)}
+        >
+          <Plus class="size-3.5" />
+        </button>
+        <button
+          class="invisible border-0 bg-transparent p-1 text-muted-foreground group-focus-within:visible group-hover:visible"
           title="Remove {project.name} from Julka"
           onclick={() => onRemove(project.path)}
         >
-          ×
+          <X class="size-3.5" />
         </button>
       </li>
-      {#if project.path === selected}
-        <li class="sessions">{@render sessions()}</li>
-      {/if}
+      <li>{@render sessions(project.path)}</li>
     {/each}
   </ul>
-  <button class="add" onclick={onAdd}>+ Project</button>
+  <button class="mt-2" onclick={onAdd}>+ Project</button>
 </nav>
-
-<style>
-  nav {
-    display: flex;
-    flex-direction: column;
-    width: 220px;
-    padding: 8px;
-    border-right: 1px solid #333;
-  }
-
-  h2 {
-    margin: 4px 8px 8px;
-    font-size: 11px;
-    color: #999;
-    text-transform: uppercase;
-  }
-
-  ul {
-    flex: 1;
-    padding: 0;
-    margin: 0;
-    list-style: none;
-  }
-
-  li {
-    display: flex;
-    align-items: center;
-    border-radius: 4px;
-  }
-
-  li:hover,
-  .selected {
-    background: #2a2a2a;
-  }
-
-  .project {
-    display: flex;
-    flex: 1;
-    gap: 8px;
-    align-items: center;
-    min-width: 0;
-    text-align: left;
-    background: none;
-    border: none;
-  }
-
-  .sessions {
-    display: block;
-  }
-
-  .sessions:hover {
-    background: none;
-  }
-
-  .new {
-    display: flex;
-    padding: 4px;
-    color: #999;
-    background: none;
-    border: none;
-  }
-
-  .remove {
-    visibility: hidden;
-    color: #999;
-    background: none;
-    border: none;
-  }
-
-  li:hover .remove {
-    visibility: visible;
-  }
-
-  .add {
-    margin-top: 8px;
-  }
-</style>
