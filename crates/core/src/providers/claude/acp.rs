@@ -1,3 +1,6 @@
+use agent_client_protocol::v1::schema::Meta;
+use serde_json::json;
+
 use crate::acp::SessionSetup;
 use crate::agent::AgentLaunch;
 use crate::process::CommandSpec;
@@ -28,8 +31,15 @@ impl AgentProfile for ClaudeAcp {
             resume: launch.resume_session.clone(),
             mode: Some(ASK_BEFORE_ACTING.into()),
             model: launch.model.clone(),
+            meta: without_remote_control(),
         }
     }
+}
+
+fn without_remote_control() -> Option<Meta> {
+    json!({"claudeCode": {"options": {"settings": {"remoteControlAtStartup": false}}}})
+        .as_object()
+        .cloned()
 }
 
 #[cfg(test)]
@@ -86,6 +96,11 @@ mod tests {
                 resume: Some("earlier".into()),
                 mode: Some("default".into()),
                 model: Some("haiku".into()),
+                meta: json!({
+                    "claudeCode": {"options": {"settings": {"remoteControlAtStartup": false}}}
+                })
+                .as_object()
+                .cloned(),
             }
         );
     }

@@ -117,6 +117,7 @@ mod tests {
             resume: None,
             mode: None,
             model: None,
+            meta: None,
         }
     }
 
