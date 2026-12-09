@@ -59,9 +59,9 @@
   >
     {#snippet sessions(path: string)}
       <ProjectSessions
-        sessions={workspace.sessionsOf(path)}
+        rows={workspace.rowsOf(path)}
         loadsPast={path === workspace.current?.path}
-        past={workspace.pastSessionsOf(path)}
+        pastLoaded={workspace.hasLoadedPast(path)}
         pastFailure={workspace.pastFailureOf(path)}
         selectedSession={workspace.currentSession?.id ?? null}
         selectedPast={workspace.currentPast?.id ?? null}

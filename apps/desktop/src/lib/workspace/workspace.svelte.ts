@@ -5,6 +5,8 @@ import type { SessionRegistry } from '#lib/sessions/registry.svelte.js';
 import type { Session } from '#lib/sessions/session.svelte.js';
 import { shortenPath } from './paths.js';
 
+export type SessionRow = { kind: 'open'; session: Session } | { kind: 'past'; past: PastSession };
+
 export class Workspace {
   projects = $state<Project[]>([]);
   home = $state<string | null>(null);
@@ -140,11 +142,29 @@ export class Workspace {
   }
 
   pastSessionsOf(path: string): PastSession[] | null {
+    return this.past.get(path) ?? null;
+  }
+
+  rowsOf(path: string): SessionRow[] {
     const opened = this.sessionsOf(path);
-    return (
-      this.past.get(path)?.filter((past) => !opened.some((session) => session.runs(past.id))) ??
-      null
-    );
+    const past = this.past.get(path) ?? [];
+    const fresh = opened.filter((session) => !past.some((earlier) => session.runs(earlier.id)));
+    const placed: SessionId[] = [];
+    const listed = past.flatMap((earlier): SessionRow[] => {
+      const session = opened.find((running) => running.runs(earlier.id));
+      if (session === undefined) return [{ kind: 'past', past: earlier }];
+      if (placed.includes(session.id)) return [];
+      placed.push(session.id);
+      return [{ kind: 'open', session }];
+    });
+    return [
+      ...fresh.reverse().map((session): SessionRow => ({ kind: 'open', session })),
+      ...listed
+    ];
+  }
+
+  hasLoadedPast(path: string): boolean {
+    return this.past.has(path);
   }
 
   pastFailureOf(path: string): string | null {
