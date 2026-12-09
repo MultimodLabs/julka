@@ -13,16 +13,31 @@ pub struct Project {
 
 impl Project {
     pub fn at(path: &str) -> Self {
-        let trimmed = path.trim_end_matches(SEPARATORS);
-        let path = if trimmed.is_empty() { path } else { trimmed };
+        let path = normalized(path);
         let name = path
             .rsplit(SEPARATORS)
             .next()
-            .filter(|name| !name.is_empty());
-        Self {
-            path: path.to_owned(),
-            name: name.unwrap_or(path).to_owned(),
-        }
+            .filter(|name| !name.is_empty())
+            .unwrap_or(&path)
+            .to_owned();
+        Self { path, name }
+    }
+}
+
+fn normalized(path: &str) -> String {
+    let trimmed = path.trim_end_matches(SEPARATORS);
+    match path[trimmed.len()..].chars().next() {
+        Some(separator) if is_root(trimmed) => format!("{trimmed}{separator}"),
+        _ => trimmed.to_owned(),
+    }
+}
+
+fn is_root(trimmed: &str) -> bool {
+    let mut characters = trimmed.chars();
+    match (characters.next(), characters.next(), characters.next()) {
+        (None, _, _) => true,
+        (Some(drive), Some(':'), None) => drive.is_ascii_alphabetic(),
+        _ => false,
     }
 }
 
@@ -59,5 +74,22 @@ mod tests {
     #[test]
     fn the_root_folder_keeps_its_separator() {
         assert_eq!(Project::at("/").path, "/");
+    }
+
+    #[test]
+    fn a_root_written_with_extra_separators_is_the_same_root() {
+        assert_eq!(Project::at("//").path, "/");
+        assert_eq!(Project::at("C:\\\\").path, "C:\\");
+    }
+
+    #[test]
+    fn only_a_letter_followed_by_a_colon_is_a_drive() {
+        assert_eq!(Project::at("1:\\").path, "1:");
+    }
+
+    #[test]
+    fn a_drive_root_keeps_its_separator() {
+        assert_eq!(Project::at("C:\\").path, "C:\\");
+        assert_eq!(Project::at("C:\\").name, "C:\\");
     }
 }
