@@ -61,7 +61,9 @@
       projects={workspace.projects}
       current={workspace.current?.path ?? null}
       projectSelected={workspace.currentSession === null && workspace.currentPast === null}
-      onSelect={(path: string) => workspace.select(path)}
+      folded={(path: string) => !searching && workspace.isFolded(path)}
+      onSelect={(path: string) => workspace.clickProject(path)}
+      onToggle={(path: string) => workspace.toggleProject(path)}
       onNewSession={(path: string) => {
         workspace.select(path);
         void startSession();

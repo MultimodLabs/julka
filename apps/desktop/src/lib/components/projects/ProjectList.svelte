@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Folder from '@lucide/svelte/icons/folder';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Plus from '@lucide/svelte/icons/plus';
@@ -14,8 +15,10 @@
     query = $bindable(''),
     current,
     projectSelected,
+    folded,
     sessions,
     onSelect,
+    onToggle,
     onNewSession,
     onAdd,
     onRemove
@@ -24,8 +27,10 @@
     query?: string;
     current: string | null;
     projectSelected: boolean;
+    folded: (path: string) => boolean;
     sessions: Snippet<[string]>;
     onSelect: (path: string) => void;
+    onToggle: (path: string) => void;
     onNewSession: (path: string) => void;
     onAdd: () => void;
     onRemove: (path: string) => void;
@@ -56,11 +61,23 @@
         ]}
       >
         <button
-          class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-2 py-0.5 text-left"
+          class="border-0 bg-transparent py-0.5 pr-0 pl-1 text-muted-foreground hover:text-foreground"
+          title={folded(project.path)
+            ? `Show the sessions of ${project.name}`
+            : `Hide the sessions of ${project.name}`}
+          aria-expanded={!folded(project.path)}
+          onclick={() => onToggle(project.path)}
+        >
+          <ChevronRight
+            class={['size-3 transition-transform', !folded(project.path) && 'rotate-90']}
+          />
+        </button>
+        <button
+          class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent py-0.5 pr-2 pl-1 text-left"
           title={project.path}
           onclick={() => onSelect(project.path)}
         >
-          {#if project.path === current}
+          {#if project.path === current && !folded(project.path)}
             <FolderOpen class="size-3.5 shrink-0 text-muted-foreground" />
           {:else}
             <Folder class="size-3.5 shrink-0 text-muted-foreground" />
@@ -93,7 +110,9 @@
           </DropdownMenu.Content>
         </DropdownMenu.Root>
       </li>
-      <li>{@render sessions(project.path)}</li>
+      {#if !folded(project.path)}
+        <li>{@render sessions(project.path)}</li>
+      {/if}
     {/each}
   </ul>
   <button class="mt-2" onclick={onAdd}>+ Project</button>

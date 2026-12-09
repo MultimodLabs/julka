@@ -30,6 +30,7 @@ export class Workspace {
   private readonly resumeFailures = new SvelteMap<string, string>();
   private readonly onlyLookedAt = new SvelteSet<SessionId>();
   private readonly pastRequests = new SvelteMap<string, number>();
+  private readonly folded = new SvelteSet<string>();
   readonly current = $derived(
     this.projects.find((project) => project.path === this.selected) ?? null
   );
@@ -95,11 +96,32 @@ export class Workspace {
   }
 
   select(path: string): void {
+    this.folded.delete(path);
     this.leave(null);
     this.selected = path;
     this.selectedSession = null;
     this.previewed = null;
     void this.refreshPast(path);
+  }
+
+  clickProject(path: string): void {
+    const inView =
+      this.selected === path && this.selectedSession === null && this.previewed === null;
+    if (inView) {
+      this.toggleProject(path);
+    } else {
+      this.select(path);
+    }
+  }
+
+  toggleProject(path: string): void {
+    if (!this.folded.delete(path)) {
+      this.folded.add(path);
+    }
+  }
+
+  isFolded(path: string): boolean {
+    return this.folded.has(path);
   }
 
   openSession(id: SessionId): void {
