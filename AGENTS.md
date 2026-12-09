@@ -27,14 +27,16 @@ Monorepo (Cargo workspace + pnpm workspace):
 - `crates/core`: Rust, business logic (tasks, accounts, agents, worktrees). Does not depend on Tauri.
 - `apps/desktop/src-tauri`: thin Tauri layer connecting the UI to the core.
 - `apps/desktop/src`: Svelte UI.
-- TypeScript types will be generated from Rust with `tauri-specta` once there are real commands. Never write them by hand.
+- TypeScript types are generated from Rust with `tauri-specta` into `apps/desktop/src/lib/bindings.ts`. Never write them by hand.
+- UI: `lib/backend` is the only code that talks to Tauri; `lib/sessions` holds the tested logic; `lib/components` only displays.
 - Providers (Claude, Codex, Gemini): modules inside `core` for now.
 
 ## Commands
 
 - `pnpm install`: install JS deps and git hooks (lefthook).
 - `pnpm dev`: run the app.
-- `pnpm lint` / `pnpm format` / `pnpm check`: front.
+- `pnpm lint` / `pnpm format` / `pnpm check` / `pnpm test`: front.
+- `JULKA_UPDATE_BINDINGS=1 cargo test -p julka`: regenerate `apps/desktop/src/lib/bindings.ts` after changing a type the UI sees.
 - `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`: Rust.
 - `cargo llvm-cov -p julka-core --fail-under-lines 100`: core coverage.
 
@@ -71,7 +73,7 @@ Monorepo (Cargo workspace + pnpm workspace):
 
 - `crates/core`: 100% coverage, enforced in CI (`cargo llvm-cov --fail-under-lines 100`). Rust unit tests only, no cucumber.
 - Tauri layer: few tests.
-- UI: logic tests only. Playwright (browser, core mocked via Tauri's `mockIPC`) will be added with the first real UI.
+- UI: logic tests only, with Vitest (`*.test.ts` next to the code). Components and the Tauri adapter are not unit-tested. Playwright (browser, core mocked via Tauri's `mockIPC`) will come later.
 
 ### Organization
 

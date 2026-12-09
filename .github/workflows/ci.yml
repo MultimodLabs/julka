@@ -59,3 +59,4 @@ jobs:
       - uses: ./.github/actions/setup-front
       - run: pnpm lint
       - run: pnpm check
+      - run: pnpm test

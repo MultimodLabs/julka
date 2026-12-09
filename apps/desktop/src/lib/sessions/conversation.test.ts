@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest';
+import type { AgentEvent, SessionChange } from '#lib/bindings.js';
+import {
+  applyChange,
+  emptyConversation,
+  withAnswer,
+  withPrompt,
+  withRetry,
+  type Conversation
+} from './conversation.js';
+
+function agent(event: AgentEvent): SessionChange {
+  return { type: 'agent', event };
+}
+
+function after(...changes: SessionChange[]): Conversation {
+  return changes.reduce(applyChange, emptyConversation);
+}
+
+const permission: SessionChange = agent({
+  type: 'permission_requested',
+  requestId: 'r1',
+  toolCallId: 't1',
+  toolName: 'Bash',
+  input: { command: 'touch a' },
+  description: null
+});
+
+describe('conversation', () => {
+  it('starts empty and running', () => {
+    expect(emptyConversation).toMatchObject({ entries: [], state: null, outcome: 'running' });
+  });
+
+  it('gives every entry its own id, kept when the entry changes', () => {
+    const asked = withPrompt(after(permission), 'go on');
+    const answered = withAnswer(asked, 'r1', 'allowed');
+
+    const ids = answered.entries.map((entry) => entry.id);
+    expect(new Set(ids).size).toBe(2);
+    expect(ids).toEqual(asked.entries.map((entry) => entry.id));
+  });
+
+  it('keeps what the user asked', () => {
+    expect(withPrompt(emptyConversation, 'hello').entries).toMatchObject([
+      { kind: 'prompt', text: 'hello' }
+    ]);
+  });
+
+  it('follows the agent state', () => {
+    expect(after(agent({ type: 'state_changed', state: 'working' })).state).toBe('working');
+  });
+
+  it('shows what the agent says', () => {
+    expect(after(agent({ type: 'assistant_text', text: 'Done.' })).entries).toMatchObject([
+      { kind: 'text', text: 'Done.' }
+    ]);
+  });
+
+  it('shows the tools the agent calls and their results', () => {
+    const conversation = after(
+      agent({ type: 'tool_call', id: 't1', name: 'Read', input: { file: 'a' } }),
+      agent({ type: 'tool_result', toolCallId: 't1', output: 'hello', isError: true })
+    );
+
+    expect(conversation.entries).toMatchObject([
+      { kind: 'tool', toolCallId: 't1', name: 'Read', input: { file: 'a' } },
+      { kind: 'result', toolCallId: 't1', output: 'hello', isError: true }
+    ]);
+  });
+
+  it('shows a permission request as pending', () => {
+    expect(after(permission).entries).toMatchObject([
+      {
+        kind: 'permission',
+        requestId: 'r1',
+        toolName: 'Bash',
+        input: { command: 'touch a' },
+        status: 'pending'
+      }
+    ]);
+  });
+
+  it('records the answer given to a permission', () => {
+    expect(withAnswer(after(permission), 'r1', 'denied').entries[0]).toMatchObject({
+      status: 'denied'
+    });
+  });
+
+  it('marks a permission the agent cancelled', () => {
+    const conversation = after(permission, agent({ type: 'request_cancelled', requestId: 'r1' }));
+
+    expect(conversation.entries[0]).toMatchObject({ status: 'cancelled' });
+  });
+
+  it('leaves an answered permission alone when it is cancelled later', () => {
+    const answered = withAnswer(after(permission), 'r1', 'allowed');
+
+    expect(
+      applyChange(answered, agent({ type: 'request_cancelled', requestId: 'r1' })).entries[0]
+    ).toMatchObject({ status: 'allowed' });
+  });
+
+  it('notes a completed prompt with its cost', () => {
+    const completed = agent({
+      type: 'prompt_completed',
+      outcome: { type: 'completed' },
+      costUsd: 0.0123
+    });
+
+    expect(after(completed).entries).toMatchObject([
+      { kind: 'notice', text: 'Done ($0.0123)', tone: 'info' }
+    ]);
+  });
+
+  it('notes a failed prompt with its message', () => {
+    const failed = agent({
+      type: 'prompt_completed',
+      outcome: { type: 'failed', reason: { type: 'api' }, message: 'Not logged in' },
+      costUsd: null
+    });
+
+    expect(after(failed).entries).toMatchObject([
+      { kind: 'notice', text: 'Failed: Not logged in', tone: 'error' }
+    ]);
+  });
+
+  it('notes a failed prompt without a message', () => {
+    const failed = agent({
+      type: 'prompt_completed',
+      outcome: { type: 'failed', reason: { type: 'max_turns' }, message: null },
+      costUsd: null
+    });
+
+    expect(after(failed).entries[0]).toMatchObject({ text: 'Failed: max_turns' });
+  });
+
+  it('shows a permission asked by a subagent', () => {
+    const fromSubagent = agent({
+      type: 'from_subagent',
+      parentToolCallId: 't1',
+      event: {
+        type: 'permission_requested',
+        requestId: 'r5',
+        toolCallId: null,
+        toolName: 'Read',
+        input: {},
+        description: null
+      }
+    });
+
+    expect(after(fromSubagent).entries).toMatchObject([
+      { kind: 'permission', requestId: 'r5', toolName: 'Read', input: {}, status: 'pending' }
+    ]);
+  });
+
+  it('marks a subagent permission that was cancelled', () => {
+    const conversation = after(
+      permission,
+      agent({
+        type: 'from_subagent',
+        parentToolCallId: 't1',
+        event: { type: 'request_cancelled', requestId: 'r1' }
+      })
+    );
+
+    expect(conversation.entries[0]).toMatchObject({ status: 'cancelled' });
+  });
+
+  it('forgets the permissions left unanswered when the prompt completes', () => {
+    const conversation = after(
+      permission,
+      agent({ type: 'prompt_completed', outcome: { type: 'completed' }, costUsd: null })
+    );
+
+    expect(conversation.entries[0]).toMatchObject({ status: 'cancelled' });
+  });
+
+  it('asks again for a permission whose answer could not be sent', () => {
+    const answered = withAnswer(after(permission), 'r1', 'allowed');
+
+    const failed = applyChange(answered, {
+      type: 'order_failed',
+      order: { type: 'allow', requestId: 'r1' },
+      reason: 'input closed'
+    });
+
+    expect(failed.entries[0]).toMatchObject({ status: 'pending' });
+  });
+
+  it('asks again for a permission whose answer was refused right away', () => {
+    const answered = withAnswer(after(permission), 'r1', 'denied');
+
+    expect(withRetry(answered, 'r1').entries[0]).toMatchObject({ status: 'pending' });
+  });
+
+  it('ignores the events it does not show', () => {
+    const ignored = after(
+      agent({ type: 'session_started', sessionId: 's', model: 'haiku' }),
+      agent({ type: 'quota', windows: [] }),
+      agent({ type: 'unsupported_request', requestId: 'r2', kind: null }),
+      agent({
+        type: 'from_subagent',
+        parentToolCallId: 't1',
+        event: { type: 'assistant_text', text: 'hidden' }
+      })
+    );
+
+    expect(ignored).toEqual(emptyConversation);
+  });
+
+  it('reports a line it could not read', () => {
+    const unreadable = after({
+      type: 'unreadable',
+      error: { type: 'invalid_json', reason: 'eof', lineStart: '{' }
+    });
+
+    expect(unreadable.entries[0]).toMatchObject({ kind: 'notice', tone: 'error' });
+  });
+
+  it('reports an order that failed', () => {
+    const failed = after({
+      type: 'order_failed',
+      order: { type: 'stop' },
+      reason: 'input closed'
+    });
+
+    expect(failed.entries).toMatchObject([{ kind: 'notice', text: 'input closed', tone: 'error' }]);
+  });
+
+  it('ends quietly when the agent stops without errors', () => {
+    const ended = after(permission, { type: 'ended', errorOutput: [] });
+
+    expect(ended.outcome).toBe('ended');
+    expect(ended.state).toBeNull();
+    expect(ended.entries).toMatchObject([
+      expect.objectContaining({ status: 'cancelled' }),
+      { kind: 'notice', text: 'The agent has stopped', tone: 'info' }
+    ]);
+  });
+
+  it('shows why the agent ended when it left errors', () => {
+    const ended = after({ type: 'ended', errorOutput: ['Not logged in'] });
+
+    expect(ended.entries).toMatchObject([{ kind: 'notice', text: 'Not logged in', tone: 'error' }]);
+  });
+
+  it('shows why the agent crashed', () => {
+    const crashed = after({ type: 'crashed', reason: 'pipe broke', errorOutput: ['boom'] });
+
+    expect(crashed.outcome).toBe('crashed');
+    expect(crashed.entries).toMatchObject([
+      { kind: 'notice', text: 'pipe broke\nboom', tone: 'error' }
+    ]);
+  });
+});
