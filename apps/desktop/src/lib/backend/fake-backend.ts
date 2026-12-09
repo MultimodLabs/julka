@@ -1,15 +1,23 @@
-import type { SessionId, SessionOrder, SessionUpdate } from '#lib/bindings.js';
+import type { PastSession, SessionId, SessionOrder, SessionUpdate } from '#lib/bindings.js';
 import type { Backend } from './backend.js';
 
 export class FakeBackend implements Backend {
-  started: { session: SessionId; workingDir: string }[] = [];
+  started: { session: SessionId; workingDir: string; resume: string | null }[] = [];
+  pastSessions: PastSession[] = [];
+  listed: string[] = [];
   orders: { session: SessionId; order: SessionOrder }[] = [];
   failure: string | null = null;
   private listener: ((update: SessionUpdate) => void) | null = null;
 
-  startSession(session: SessionId, workingDir: string): Promise<void> {
-    this.started.push({ session, workingDir });
+  startSession(session: SessionId, workingDir: string, resume: string | null): Promise<void> {
+    this.started.push({ session, workingDir, resume });
     return this.settle();
+  }
+
+  async listSessions(workingDir: string): Promise<PastSession[]> {
+    this.listed.push(workingDir);
+    await this.settle();
+    return this.pastSessions;
   }
 
   orderSession(session: SessionId, order: SessionOrder): Promise<void> {

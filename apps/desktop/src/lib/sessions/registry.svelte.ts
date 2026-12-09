@@ -23,14 +23,14 @@ export class SessionRegistry {
     return this.backend.onSessionUpdate((update) => this.route(update));
   }
 
-  async start(workingDir: string): Promise<Session> {
+  async start(workingDir: string, resume: string | null = null): Promise<Session> {
     const session = new Session(this.newId(), workingDir, this.backend);
     if (this.sessions.has(session.id)) {
       throw new Error(`session ${session.id} is already running`);
     }
     this.sessions.set(session.id, session);
     try {
-      await this.backend.startSession(session.id, workingDir);
+      await this.backend.startSession(session.id, workingDir, resume);
     } catch (error) {
       this.sessions.delete(session.id);
       throw error;

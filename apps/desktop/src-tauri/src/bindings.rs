@@ -10,6 +10,7 @@ pub fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
             commands::start_session,
+            commands::list_sessions,
             commands::order_session,
             commands::list_projects,
             commands::add_project,

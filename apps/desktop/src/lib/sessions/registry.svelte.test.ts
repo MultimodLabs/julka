@@ -10,12 +10,20 @@ function setup() {
 }
 
 describe('session registry', () => {
+  it('resumes an earlier session of a folder', async () => {
+    const { backend, registry } = setup();
+
+    await registry.start('/repo', 's-old');
+
+    expect(backend.started).toEqual([{ session: 1, workingDir: '/repo', resume: 's-old' }]);
+  });
+
   it('starts a session in a folder under a new id', async () => {
     const { backend, registry } = setup();
 
     const session = await registry.start('/repo');
 
-    expect(backend.started).toEqual([{ session: 1, workingDir: '/repo' }]);
+    expect(backend.started).toEqual([{ session: 1, workingDir: '/repo', resume: null }]);
     expect(registry.sessions.get(1)).toBe(session);
   });
 
