@@ -107,7 +107,9 @@ mod tests {
             events,
             Ok(vec![AgentEvent::FromSubagent {
                 parent_tool_call_id: "task-1".into(),
-                event: Box::new(AgentEvent::AssistantText("Searching.".into())),
+                event: Box::new(AgentEvent::AssistantText {
+                    text: "Searching.".into()
+                }),
             }])
         );
     }

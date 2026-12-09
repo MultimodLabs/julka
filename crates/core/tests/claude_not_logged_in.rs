@@ -27,7 +27,7 @@ fn the_login_error_is_not_shown_as_an_agent_answer() {
     let agent_texts = CAPTURE
         .lines()
         .flat_map(|line| ClaudeStreamDecoder.decode(line).unwrap())
-        .filter(|event| matches!(event, AgentEvent::AssistantText(_)))
+        .filter(|event| matches!(event, AgentEvent::AssistantText { .. }))
         .count();
 
     assert_eq!(agent_texts, 0);

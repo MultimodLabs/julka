@@ -10,27 +10,58 @@ use crate::agent::{AgentEvent, AgentLaunch, AgentSession, SessionError, SessionO
 use crate::process::{AgentProcess, ProcessRunner};
 use crate::providers::{DecodeError, Provider};
 
+#[cfg_attr(
+    feature = "bindings",
+    derive(serde::Serialize, serde::Deserialize, specta::Type)
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SessionId(pub u64);
+pub struct SessionId(pub u32);
 
+#[cfg_attr(
+    feature = "bindings",
+    derive(serde::Serialize, serde::Deserialize, specta::Type),
+    serde(
+        tag = "type",
+        rename_all = "snake_case",
+        rename_all_fields = "camelCase"
+    )
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionOrder {
-    SendPrompt(String),
+    SendPrompt { text: String },
     Allow { request_id: String },
     Deny { request_id: String, message: String },
     Stop,
 }
 
+#[cfg_attr(
+    feature = "bindings",
+    derive(serde::Serialize, specta::Type),
+    serde(rename_all = "camelCase")
+)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionUpdate {
     pub session: SessionId,
     pub change: SessionChange,
 }
 
+#[cfg_attr(
+    feature = "bindings",
+    derive(serde::Serialize, specta::Type),
+    serde(
+        tag = "type",
+        rename_all = "snake_case",
+        rename_all_fields = "camelCase"
+    )
+)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum SessionChange {
-    Agent(AgentEvent),
-    Unreadable(DecodeError),
+    Agent {
+        event: AgentEvent,
+    },
+    Unreadable {
+        error: DecodeError,
+    },
     OrderFailed {
         order: SessionOrder,
         reason: String,
@@ -216,7 +247,7 @@ impl<P: Provider, A: AgentProcess> SessionActor<P, A> {
 
     async fn carry_out(&mut self, order: SessionOrder) -> Result<(), String> {
         let done = match order {
-            SessionOrder::SendPrompt(text) => {
+            SessionOrder::SendPrompt { text } => {
                 self.session.send_prompt(&text).await.map_err(Into::into)
             }
             SessionOrder::Allow { request_id } => self.session.allow(&request_id).await,
@@ -238,11 +269,11 @@ impl<P: Provider, A: AgentProcess> SessionActor<P, A> {
             Ok(Some(SessionOutput::Events(events))) => {
                 events
                     .into_iter()
-                    .for_each(|event| self.publish(SessionChange::Agent(event)));
+                    .for_each(|event| self.publish(SessionChange::Agent { event }));
                 None
             }
             Ok(Some(SessionOutput::Unreadable(error))) => {
-                self.publish(SessionChange::Unreadable(error));
+                self.publish(SessionChange::Unreadable { error });
                 None
             }
             Ok(None) => Some(Ending::Ended),
@@ -385,7 +416,7 @@ mod tests {
         runner: Arc<FakeRunner>,
         supervisor: Supervisor<Arc<FakeRunner>>,
         updates: UnboundedReceiver<SessionUpdate>,
-        started: std::cell::Cell<u64>,
+        started: std::cell::Cell<u32>,
     }
 
     impl Bench {
@@ -521,7 +552,11 @@ mod tests {
             bench.next_update().await,
             SessionUpdate {
                 session,
-                change: SessionChange::Agent(AgentEvent::StateChanged(AgentState::Working)),
+                change: SessionChange::Agent {
+                    event: AgentEvent::StateChanged {
+                        state: AgentState::Working
+                    }
+                },
             }
         );
     }
@@ -544,7 +579,12 @@ mod tests {
 
         bench
             .supervisor
-            .order(session, SessionOrder::SendPrompt("hello".into()))
+            .order(
+                session,
+                SessionOrder::SendPrompt {
+                    text: "hello".into(),
+                },
+            )
             .unwrap();
 
         wait_until(|| !agent.written().is_empty()).await;
@@ -634,13 +674,20 @@ mod tests {
 
         bench
             .supervisor
-            .order(session, SessionOrder::SendPrompt("hello".into()))
+            .order(
+                session,
+                SessionOrder::SendPrompt {
+                    text: "hello".into(),
+                },
+            )
             .unwrap();
 
         assert_eq!(
             bench.next_change().await,
             SessionChange::OrderFailed {
-                order: SessionOrder::SendPrompt("hello".into()),
+                order: SessionOrder::SendPrompt {
+                    text: "hello".into()
+                },
                 reason: "agent process error: input closed".into()
             }
         );
@@ -655,7 +702,7 @@ mod tests {
 
         assert!(matches!(
             bench.next_change().await,
-            SessionChange::Unreadable(_)
+            SessionChange::Unreadable { .. }
         ));
     }
 
@@ -702,7 +749,12 @@ mod tests {
 
         bench
             .supervisor
-            .order(session, SessionOrder::SendPrompt("too late".into()))
+            .order(
+                session,
+                SessionOrder::SendPrompt {
+                    text: "too late".into(),
+                },
+            )
             .unwrap();
 
         assert!(matches!(
@@ -712,7 +764,9 @@ mod tests {
         assert_eq!(
             bench.next_change().await,
             SessionChange::OrderFailed {
-                order: SessionOrder::SendPrompt("too late".into()),
+                order: SessionOrder::SendPrompt {
+                    text: "too late".into()
+                },
                 reason: "the session has ended".into()
             }
         );

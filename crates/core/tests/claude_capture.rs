@@ -20,21 +20,25 @@ fn a_real_claude_session_decodes_into_the_expected_events() {
     assert_eq!(
         decode_capture(),
         vec![
-            AgentEvent::StateChanged(AgentState::Working),
-            AgentEvent::Quota(vec![
-                QuotaWindow {
-                    period: QuotaPeriod::FiveHours,
-                    used_fraction: Some(0.04),
-                    resets_at_epoch_seconds: 1796729400,
-                    status: QuotaStatus::Allowed,
-                },
-                QuotaWindow {
-                    period: QuotaPeriod::SevenDays,
-                    used_fraction: Some(0.47),
-                    resets_at_epoch_seconds: 1796839200,
-                    status: QuotaStatus::Allowed,
-                },
-            ]),
+            AgentEvent::StateChanged {
+                state: AgentState::Working
+            },
+            AgentEvent::Quota {
+                windows: vec![
+                    QuotaWindow {
+                        period: QuotaPeriod::FiveHours,
+                        used_fraction: Some(0.04),
+                        resets_at_epoch_seconds: 1796729400,
+                        status: QuotaStatus::Allowed,
+                    },
+                    QuotaWindow {
+                        period: QuotaPeriod::SevenDays,
+                        used_fraction: Some(0.47),
+                        resets_at_epoch_seconds: 1796839200,
+                        status: QuotaStatus::Allowed,
+                    },
+                ]
+            },
             AgentEvent::SessionStarted {
                 session_id: "00000000-0000-0000-0000-000000000001".into(),
                 model: "claude-haiku-5-5".into(),
@@ -49,12 +53,16 @@ fn a_real_claude_session_decodes_into_the_expected_events() {
                 output: "1\thello\n2\t".into(),
                 is_error: false,
             },
-            AgentEvent::AssistantText("Le contenu de `note.txt` est : **hello**".into()),
+            AgentEvent::AssistantText {
+                text: "Le contenu de `note.txt` est : **hello**".into()
+            },
             AgentEvent::PromptCompleted {
                 outcome: PromptOutcome::Completed,
                 cost_usd: Some(0.00373104),
             },
-            AgentEvent::StateChanged(AgentState::Idle),
+            AgentEvent::StateChanged {
+                state: AgentState::Idle
+            },
         ]
     );
 }
