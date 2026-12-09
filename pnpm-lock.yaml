@@ -270,9 +270,6 @@ importers:
       shadcn-svelte:
         specifier: ^1.8.2
         version: 1.8.2(svelte@5.60.2(@typescript-eslint/types@8.74.0))
-      stick-to-bottom-svelte:
-        specifier: ^1.0.4
-        version: 1.0.4(svelte@5.60.2(@typescript-eslint/types@8.74.0))
       streamdown-svelte:
         specifier: ^3.0.6
         version: 3.0.6(@types/mdast@4.0.4)(micromark-util-types@2.0.3)(micromark@4.0.3)(svelte@5.60.2(@typescript-eslint/types@8.74.0))
@@ -297,6 +294,9 @@ importers:
       typescript-eslint:
         specifier: ^8.74.0
         version: 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)
+      virtua:
+        specifier: ^0.56.0
+        version: 0.56.0(svelte@5.60.2(@typescript-eslint/types@8.74.0))
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(jiti@2.7.0)
@@ -2520,11 +2520,6 @@ packages:
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
 
-  stick-to-bottom-svelte@1.0.4:
-    resolution: {integrity: sha512-/Q76hU4YiRnnMVGr7SkgngmNycR5vZSTNUPT8092GfpsjWNnwQx75MNKVItmJ8PMGRpxTqYdYFi8bQarfY2XIg==}
-    peerDependencies:
-      svelte: ^5.0.0
-
   streamdown-svelte@3.0.6:
     resolution: {integrity: sha512-RL+tYt0N8OocUH9qJuiiJRe50q31ZM4MiaHQaC1I6wA+J4WpuJd0amNOqbjkjrVKeJlgIs4CX/ELMBqMjF46QQ==}
     peerDependencies:
@@ -2703,6 +2698,35 @@ packages:
 
   vfile@6.0.3:
     resolution: {integrity: sha512-KzIbH/9tXat2u30jf+smMwFCsno4wHVdNmzFyL+T/L3UGqqk6JKfVqOFOZEpZSHADH1k40ab6NUIXZq422ov3Q==}
+
+  virtua@0.56.0:
+    resolution: {integrity: sha512-KwXPzgT98ZsBn6qhv+OQDnsp7D/UvGmfkaa1dsOF7RGXef7LdlAHdYo0SxOMPQhHlZQBZnOZxjE1uvvBVKLF6Q==}
+    peerDependencies:
+      '@angular/common': '>=20.0.0'
+      '@angular/core': '>=20.0.0'
+      '@solidjs/web': '>=2.0'
+      react: '>=16.14.0'
+      react-dom: '>=16.14.0'
+      solid-js: '>=2.0'
+      svelte: '>=5.0'
+      vue: '>=3.2'
+    peerDependenciesMeta:
+      '@angular/common':
+        optional: true
+      '@angular/core':
+        optional: true
+      '@solidjs/web':
+        optional: true
+      react:
+        optional: true
+      react-dom:
+        optional: true
+      solid-js:
+        optional: true
+      svelte:
+        optional: true
+      vue:
+        optional: true
 
   vite@8.4.1:
     resolution: {integrity: sha512-2bl8n3+GkKBKQQR8CZC+t+3NvjWCBNh9S0Dbfu7hr7+Jjeg71jcZk7uKF6mo8GZXjIws+Nl6jhvAfHUO320VuQ==}
@@ -5265,10 +5289,6 @@ snapshots:
 
   std-env@4.3.0: {}
 
-  stick-to-bottom-svelte@1.0.4(svelte@5.60.2(@typescript-eslint/types@8.74.0)):
-    dependencies:
-      svelte: 5.60.2(@typescript-eslint/types@8.74.0)
-
   streamdown-svelte@3.0.6(@types/mdast@4.0.4)(micromark-util-types@2.0.3)(micromark@4.0.3)(svelte@5.60.2(@typescript-eslint/types@8.74.0)):
     dependencies:
       '@floating-ui/dom': 1.8.0
@@ -5501,6 +5521,10 @@ snapshots:
     dependencies:
       '@types/unist': 3.0.3
       vfile-message: 4.0.4
+
+  virtua@0.56.0(svelte@5.60.2(@typescript-eslint/types@8.74.0)):
+    optionalDependencies:
+      svelte: 5.60.2(@typescript-eslint/types@8.74.0)
 
   vite@8.4.1(@types/node@26.6.11)(jiti@2.7.0):
     dependencies:
