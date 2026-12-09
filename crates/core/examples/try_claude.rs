@@ -2,7 +2,7 @@ use std::env;
 use std::ops::ControlFlow;
 use std::process::ExitCode;
 
-use julka_core::acp::AcpSupervisor;
+use julka_core::acp::Supervisor;
 use julka_core::agent::{
     AgentEvent, AgentLaunch, SessionChange, SessionId, SessionOrder, SessionUpdate,
 };
@@ -21,7 +21,7 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let launch = AgentLaunch::in_dir(project);
-    let (supervisor, mut updates) = AcpSupervisor::new(SystemProcessRunner::default());
+    let (supervisor, mut updates) = Supervisor::new(SystemProcessRunner::default());
     let command = ClaudeAcp.command(&launch);
     if let Err(error) = supervisor
         .start(SESSION, &command, ClaudeAcp.session_setup(&launch))
