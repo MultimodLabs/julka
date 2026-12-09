@@ -2,7 +2,7 @@ mod bindings;
 mod commands;
 mod events;
 
-use julka_core::agent::Supervisor;
+use julka_core::acp::AcpSupervisor;
 use julka_core::process::SystemProcessRunner;
 use std::error::Error;
 
@@ -22,7 +22,7 @@ pub fn run() {
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
-            let (supervisor, updates) = Supervisor::new(SystemProcessRunner::default());
+            let (supervisor, updates) = AcpSupervisor::new(SystemProcessRunner::default());
             app.manage::<commands::AppSupervisor>(supervisor);
             let projects = open_projects(app).map_err(|error| error.to_string());
             app.manage(commands::AppProjects::new(projects));

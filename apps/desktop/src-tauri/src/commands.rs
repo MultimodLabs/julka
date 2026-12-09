@@ -1,10 +1,12 @@
-use julka_core::agent::{AgentLaunch, SessionId, SessionOrder, Supervisor};
+use julka_core::acp::AcpSupervisor;
+use julka_core::agent::{AgentLaunch, SessionId, SessionOrder};
 use julka_core::process::SystemProcessRunner;
 use julka_core::projects::{Project, ProjectRepository};
-use julka_core::providers::claude::ClaudeProvider;
+use julka_core::providers::AgentProfile;
+use julka_core::providers::claude::ClaudeAcp;
 use tauri::State;
 
-pub type AppSupervisor = Supervisor<SystemProcessRunner>;
+pub type AppSupervisor = AcpSupervisor<SystemProcessRunner>;
 
 type Repository = Box<dyn ProjectRepository + Send + Sync>;
 
@@ -27,11 +29,12 @@ pub async fn start_session(
     session: SessionId,
     working_dir: String,
 ) -> Result<(), String> {
+    let launch = AgentLaunch::in_dir(working_dir);
     supervisor
         .start(
             session,
-            ClaudeProvider::default(),
-            &AgentLaunch::in_dir(working_dir),
+            &ClaudeAcp.command(&launch),
+            ClaudeAcp.session_setup(&launch),
         )
         .await
         .map_err(|error| error.to_string())
