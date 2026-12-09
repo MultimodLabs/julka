@@ -4,16 +4,34 @@
   import CircleX from '@lucide/svelte/icons/circle-x';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import * as Collapsible from '#lib/components/ui/collapsible/index.js';
-  import type { ToolResult } from '#lib/sessions/conversation.js';
+  import { Button } from '#lib/components/ui/button/index.js';
+  import type { Permission, ToolResult } from '#lib/sessions/conversation.js';
   import { toolSummary } from '#lib/sessions/tools.js';
 
-  let { name, input, result }: { name: string; input: unknown; result: ToolResult | null } =
-    $props();
+  let {
+    name,
+    input,
+    result,
+    permission,
+    onAllow,
+    onDeny
+  }: {
+    name: string;
+    input: unknown;
+    result: ToolResult | null;
+    permission: Permission | null;
+    onAllow: (requestId: string) => void;
+    onDeny: (requestId: string) => void;
+  } = $props();
+
+  const asking = $derived(permission?.status === 'pending' ? permission : null);
 
   const summary = $derived(toolSummary(input));
 </script>
 
-<Collapsible.Root class="group text-xs">
+<Collapsible.Root
+  class={['group rounded text-xs', asking && 'border border-amber-400/60 bg-amber-400/5 py-1 pr-1']}
+>
   <Collapsible.Trigger
     class="flex w-full items-center gap-2 rounded border-0 bg-transparent px-1 py-0.5 text-left hover:bg-muted/50"
   >
@@ -30,6 +48,13 @@
       class="ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90"
     />
   </Collapsible.Trigger>
+  {#if asking}
+    <div class="mt-1 flex items-center gap-2 pl-6">
+      <span class="text-amber-400">Allow {name} to run?</span>
+      <Button size="xs" onclick={() => onAllow(asking.requestId)}>Allow</Button>
+      <Button size="xs" variant="outline" onclick={() => onDeny(asking.requestId)}>Deny</Button>
+    </div>
+  {/if}
   <Collapsible.Content class="mt-1 space-y-1 pl-5">
     <pre>{JSON.stringify(input, null, 2)}</pre>
     {#if result}

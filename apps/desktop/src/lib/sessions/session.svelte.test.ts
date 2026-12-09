@@ -59,7 +59,7 @@ describe('session', () => {
 
     await session.allow('r1');
 
-    expect(session.conversation.entries[0]).toMatchObject({ status: 'allowed' });
+    expect(session.conversation.entries[0]).toMatchObject({ permission: { status: 'allowed' } });
     expect(backend.orders[0].order).toEqual({ type: 'allow', requestId: 'r1' });
   });
 
@@ -151,7 +151,7 @@ describe('session', () => {
 
     await session.allow('r1');
 
-    expect(session.conversation.entries[0]).toMatchObject({ status: 'pending' });
+    expect(session.conversation.entries[0]).toMatchObject({ permission: { status: 'pending' } });
   });
 
   it('tells whether the agent could be stopped', async () => {

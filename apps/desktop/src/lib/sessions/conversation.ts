@@ -8,17 +8,20 @@ import type {
 
 export type PermissionStatus = 'pending' | 'allowed' | 'denied' | 'cancelled';
 
+export type Permission = { requestId: string; status: PermissionStatus };
+
 type EntryContent =
   | { kind: 'prompt'; text: string }
   | { kind: 'text'; text: string }
-  | { kind: 'tool'; toolCallId: string; name: string; input: unknown; result: ToolResult | null }
   | {
-      kind: 'permission';
-      requestId: string;
-      toolName: string | null;
+      kind: 'tool';
+      toolCallId: string;
+      name: string;
       input: unknown;
-      status: PermissionStatus;
+      result: ToolResult | null;
+      permission: Permission | null;
     }
+  | { kind: 'permission'; toolName: string | null; input: unknown; permission: Permission }
   | { kind: 'notice'; text: string; tone: 'info' | 'error' };
 
 export type ToolResult = { output: string; isError: boolean };
@@ -52,7 +55,11 @@ export function withAnswer(
   requestId: string,
   status: 'allowed' | 'denied'
 ): Conversation {
-  return settlePermissions(conversation, status, (entry) => entry.requestId === requestId);
+  return settlePermissions(
+    conversation,
+    status,
+    (permission) => permission.requestId === requestId
+  );
 }
 
 export function withoutEntry(conversation: Conversation, id: number): Conversation {
@@ -60,14 +67,16 @@ export function withoutEntry(conversation: Conversation, id: number): Conversati
 }
 
 export function withRetry(conversation: Conversation, requestId: string): Conversation {
-  const entries = conversation.entries.map((entry) =>
-    entry.kind === 'permission' &&
-    entry.requestId === requestId &&
-    (entry.status === 'allowed' || entry.status === 'denied')
-      ? { ...entry, status: 'pending' as const }
-      : entry
+  return mapPermissions(conversation, (permission) =>
+    permission.requestId === requestId &&
+    (permission.status === 'allowed' || permission.status === 'denied')
+      ? { ...permission, status: 'pending' }
+      : permission
   );
-  return { ...conversation, entries };
+}
+
+export function permissionOf(entry: Entry): Permission | null {
+  return entry.kind === 'tool' || entry.kind === 'permission' ? entry.permission : null;
 }
 
 export function applyChange(conversation: Conversation, change: SessionChange): Conversation {
@@ -101,7 +110,8 @@ function applyEvent(conversation: Conversation, event: AgentEvent): Conversation
         toolCallId: event.id,
         name: event.name,
         input: event.input,
-        result: known?.result ?? null
+        result: known?.result ?? null,
+        permission: known?.permission ?? null
       }));
     case 'tool_result':
       return withToolCall(conversation, event.toolCallId, (known) => ({
@@ -109,21 +119,16 @@ function applyEvent(conversation: Conversation, event: AgentEvent): Conversation
         toolCallId: event.toolCallId,
         name: known?.name ?? event.toolCallId,
         input: known?.input ?? null,
-        result: { output: event.output, isError: event.isError }
+        result: { output: event.output, isError: event.isError },
+        permission: known?.permission ?? null
       }));
     case 'permission_requested':
-      return append(conversation, {
-        kind: 'permission',
-        requestId: event.requestId,
-        toolName: event.toolName,
-        input: event.input,
-        status: 'pending'
-      });
+      return withPermissionRequest(conversation, event);
     case 'request_cancelled':
       return settlePermissions(
         conversation,
         'cancelled',
-        (entry) => entry.requestId === event.requestId
+        (permission) => permission.requestId === event.requestId
       );
     case 'prompt_completed':
       return append(endTurn(conversation), outcomeNotice(event.outcome, event.costUsd));
@@ -169,14 +174,39 @@ function endTurn(conversation: Conversation): Conversation {
 function settlePermissions(
   conversation: Conversation,
   status: PermissionStatus,
-  matches: (entry: Extract<Entry, { kind: 'permission' }>) => boolean
+  matches: (permission: Permission) => boolean
 ): Conversation {
-  const entries = conversation.entries.map((entry) =>
-    entry.kind === 'permission' && entry.status === 'pending' && matches(entry)
-      ? { ...entry, status }
-      : entry
+  return mapPermissions(conversation, (permission) =>
+    permission.status === 'pending' && matches(permission) ? { ...permission, status } : permission
   );
+}
+
+function mapPermissions(
+  conversation: Conversation,
+  change: (permission: Permission) => Permission
+): Conversation {
+  const entries = conversation.entries.map((entry) => {
+    const permission = permissionOf(entry);
+    return permission === null ? entry : { ...entry, permission: change(permission) };
+  });
   return { ...conversation, entries };
+}
+
+function withPermissionRequest(
+  conversation: Conversation,
+  request: Extract<AgentEvent, { type: 'permission_requested' }>
+): Conversation {
+  const permission: Permission = { requestId: request.requestId, status: 'pending' };
+  const tool = findTool(conversation, request.toolCallId);
+  if (tool !== undefined) {
+    return withToolCall(conversation, tool.toolCallId, () => ({ ...tool, permission }));
+  }
+  return append(conversation, {
+    kind: 'permission',
+    toolName: request.toolName,
+    input: request.input,
+    permission
+  });
 }
 
 function withText(conversation: Conversation, text: string): Conversation {
@@ -193,9 +223,7 @@ function withToolCall(
   toolCallId: string,
   next: (known: ToolEntry | undefined) => ToolEntry
 ): Conversation {
-  const known = conversation.entries.find(
-    (entry): entry is Entry & ToolEntry => entry.kind === 'tool' && entry.toolCallId === toolCallId
-  );
+  const known = findTool(conversation, toolCallId);
   if (known === undefined) {
     return append(conversation, next(undefined));
   }
@@ -203,6 +231,15 @@ function withToolCall(
     entry === known ? { ...next(known), id: known.id } : entry
   );
   return { ...conversation, entries, joinsText: false };
+}
+
+function findTool(
+  conversation: Conversation,
+  toolCallId: string | null
+): (Entry & ToolEntry) | undefined {
+  return conversation.entries.find(
+    (entry): entry is Entry & ToolEntry => entry.kind === 'tool' && entry.toolCallId === toolCallId
+  );
 }
 
 function append(conversation: Conversation, content: EntryContent): Conversation {

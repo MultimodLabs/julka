@@ -130,7 +130,15 @@ describe('conversation', () => {
     );
 
     expect(conversation.entries).toEqual([
-      { id: 1, kind: 'tool', toolCallId: 't1', name: 'Read', input: { file: 'a' }, result: null }
+      {
+        id: 1,
+        kind: 'tool',
+        toolCallId: 't1',
+        name: 'Read',
+        input: { file: 'a' },
+        result: null,
+        permission: null
+      }
     ]);
   });
 
@@ -198,24 +206,53 @@ describe('conversation', () => {
     expect(after(permission).entries).toMatchObject([
       {
         kind: 'permission',
-        requestId: 'r1',
         toolName: 'Bash',
         input: { command: 'touch a' },
-        status: 'pending'
+        permission: { requestId: 'r1', status: 'pending' }
       }
     ]);
   });
 
+  it('asks for a permission on the tool it is about', () => {
+    const conversation = after(
+      agent({ type: 'tool_call', id: 't1', name: 'Bash', input: { command: 'touch a' } }),
+      permission
+    );
+
+    expect(conversation.entries).toEqual([
+      {
+        id: 1,
+        kind: 'tool',
+        toolCallId: 't1',
+        name: 'Bash',
+        input: { command: 'touch a' },
+        result: null,
+        permission: { requestId: 'r1', status: 'pending' }
+      }
+    ]);
+  });
+
+  it('records the answer given on a tool', () => {
+    const asked = after(
+      agent({ type: 'tool_call', id: 't1', name: 'Bash', input: {} }),
+      permission
+    );
+
+    expect(withAnswer(asked, 'r1', 'allowed').entries[0]).toMatchObject({
+      permission: { status: 'allowed' }
+    });
+  });
+
   it('records the answer given to a permission', () => {
     expect(withAnswer(after(permission), 'r1', 'denied').entries[0]).toMatchObject({
-      status: 'denied'
+      permission: { status: 'denied' }
     });
   });
 
   it('marks a permission the agent cancelled', () => {
     const conversation = after(permission, agent({ type: 'request_cancelled', requestId: 'r1' }));
 
-    expect(conversation.entries[0]).toMatchObject({ status: 'cancelled' });
+    expect(conversation.entries[0]).toMatchObject({ permission: { status: 'cancelled' } });
   });
 
   it('leaves an answered permission alone when it is cancelled later', () => {
@@ -223,7 +260,7 @@ describe('conversation', () => {
 
     expect(
       applyChange(answered, agent({ type: 'request_cancelled', requestId: 'r1' })).entries[0]
-    ).toMatchObject({ status: 'allowed' });
+    ).toMatchObject({ permission: { status: 'allowed' } });
   });
 
   it('notes a completed prompt with its cost', () => {
@@ -278,7 +315,7 @@ describe('conversation', () => {
       agent({ type: 'prompt_completed', outcome: { type: 'completed' }, costUsd: null })
     );
 
-    expect(conversation.entries[0]).toMatchObject({ status: 'cancelled' });
+    expect(conversation.entries[0]).toMatchObject({ permission: { status: 'cancelled' } });
   });
 
   it('asks again for a permission whose answer could not be sent', () => {
@@ -290,13 +327,15 @@ describe('conversation', () => {
       reason: 'input closed'
     });
 
-    expect(failed.entries[0]).toMatchObject({ status: 'pending' });
+    expect(failed.entries[0]).toMatchObject({ permission: { status: 'pending' } });
   });
 
   it('asks again for a permission whose answer was refused right away', () => {
     const answered = withAnswer(after(permission), 'r1', 'denied');
 
-    expect(withRetry(answered, 'r1').entries[0]).toMatchObject({ status: 'pending' });
+    expect(withRetry(answered, 'r1').entries[0]).toMatchObject({
+      permission: { status: 'pending' }
+    });
   });
 
   it('ignores the events it does not show', () => {
@@ -333,7 +372,7 @@ describe('conversation', () => {
     expect(ended.outcome).toBe('ended');
     expect(ended.state).toBeNull();
     expect(ended.entries).toMatchObject([
-      expect.objectContaining({ status: 'cancelled' }),
+      expect.objectContaining({ permission: { requestId: 'r1', status: 'cancelled' } }),
       { kind: 'notice', text: 'The agent has stopped', tone: 'info' }
     ]);
   });

@@ -32,14 +32,21 @@
       {:else if entry.kind === 'text'}
         <Response content={entry.text} class="text-sm" />
       {:else if entry.kind === 'tool'}
-        <ToolCall name={entry.name} input={entry.input} result={entry.result} />
+        <ToolCall
+          name={entry.name}
+          input={entry.input}
+          result={entry.result}
+          permission={entry.permission}
+          {onAllow}
+          {onDeny}
+        />
       {:else if entry.kind === 'permission'}
         <PermissionCard
           toolName={entry.toolName}
           input={entry.input}
-          status={entry.status}
-          onAllow={() => onAllow(entry.requestId)}
-          onDeny={() => onDeny(entry.requestId)}
+          status={entry.permission.status}
+          onAllow={() => onAllow(entry.permission.requestId)}
+          onDeny={() => onDeny(entry.permission.requestId)}
         />
       {:else}
         <p class={['notice', { error: entry.tone === 'error' }]}>{entry.text}</p>
