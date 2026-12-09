@@ -1,6 +1,7 @@
 mod command;
 mod event;
 mod launch;
+mod registry;
 mod session;
 mod supervisor;
 
