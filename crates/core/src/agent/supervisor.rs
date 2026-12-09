@@ -1,11 +1,9 @@
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::fmt;
 use std::io;
-use std::sync::{Arc, Mutex, MutexGuard};
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+use crate::agent::registry::SessionRegistry;
 use crate::agent::{AgentEvent, AgentLaunch, AgentSession, SessionError, SessionOutput};
 use crate::process::{AgentProcess, ProcessRunner};
 use crate::providers::{DecodeError, Provider};
@@ -112,11 +110,9 @@ impl std::error::Error for StartError {
     }
 }
 
-type Sessions = Arc<Mutex<HashMap<SessionId, UnboundedSender<SessionOrder>>>>;
-
 pub struct Supervisor<R: ProcessRunner> {
     runner: R,
-    sessions: Sessions,
+    sessions: SessionRegistry,
     updates: UnboundedSender<SessionUpdate>,
 }
 
@@ -128,7 +124,7 @@ where
         let (updates, published) = unbounded_channel();
         let supervisor = Self {
             runner,
-            sessions: Sessions::default(),
+            sessions: SessionRegistry::default(),
             updates,
         };
         (supervisor, published)
@@ -143,15 +139,11 @@ where
     where
         P: Provider + Send + 'static,
     {
-        let (orders, received) = unbounded_channel();
-        match lock(&self.sessions).entry(id) {
-            Entry::Occupied(_) => return Err(StartError::AlreadyRunning(id)),
-            Entry::Vacant(free) => free.insert(orders),
-        };
+        let received = self.sessions.reserve(id)?;
         let session = match AgentSession::start(provider, &self.runner, launch).await {
             Ok(session) => session,
             Err(error) => {
-                lock(&self.sessions).remove(&id);
+                self.sessions.release(id);
                 return Err(StartError::Launch(error));
             }
         };
@@ -166,21 +158,14 @@ where
     }
 
     pub fn order(&self, session: SessionId, order: SessionOrder) -> Result<(), UnknownSession> {
-        lock(&self.sessions)
-            .get(&session)
-            .and_then(|orders| orders.send(order).ok())
-            .ok_or(UnknownSession(session))
+        self.sessions.order(session, order)
     }
 }
 
 impl<R: ProcessRunner> Drop for Supervisor<R> {
     fn drop(&mut self) {
-        lock(&self.sessions).clear();
+        self.sessions.clear();
     }
-}
-
-fn lock(sessions: &Sessions) -> MutexGuard<'_, HashMap<SessionId, UnboundedSender<SessionOrder>>> {
-    sessions.lock().expect("sessions lock")
 }
 
 enum Ending {
@@ -191,7 +176,7 @@ enum Ending {
 struct SessionActor<P: Provider, A: AgentProcess> {
     id: SessionId,
     session: AgentSession<P, A>,
-    sessions: Sessions,
+    sessions: SessionRegistry,
     updates: UnboundedSender<SessionUpdate>,
 }
 
@@ -232,7 +217,7 @@ impl<P: Provider, A: AgentProcess> SessionActor<P, A> {
                 reason: "the session has ended".into(),
             })
         });
-        lock(&self.sessions).remove(&self.id);
+        self.sessions.release(self.id);
     }
 
     async fn obey(&mut self, order: Option<SessionOrder>) -> Option<Ending> {
