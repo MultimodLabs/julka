@@ -1,12 +1,16 @@
+use std::path::Path;
 use std::time::Duration;
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
 
+use crate::acp::listing::list_sessions;
 use crate::acp::session::SessionActor;
-use crate::acp::{AgentLauncher, SessionSetup};
+use crate::acp::{AgentLauncher, ListError, SessionSetup};
 use crate::agent::registry::SessionRegistry;
-use crate::agent::{SessionId, SessionOrder, SessionUpdate, StartError, UnknownSession};
+use crate::agent::{
+    PastSession, SessionId, SessionOrder, SessionUpdate, StartError, UnknownSession,
+};
 use crate::process::CommandSpec;
 
 const DEFAULT_OPEN_TIMEOUT: Duration = Duration::from_secs(180);
@@ -65,6 +69,14 @@ impl<L: AgentLauncher> Supervisor<L> {
                 error_output: vec![],
             })
         })
+    }
+
+    pub async fn list_sessions(
+        &self,
+        command: &CommandSpec,
+        cwd: &Path,
+    ) -> Result<Vec<PastSession>, ListError> {
+        list_sessions(&self.launcher, command, cwd, self.open_timeout).await
     }
 
     pub fn order(&self, session: SessionId, order: SessionOrder) -> Result<(), UnknownSession> {
@@ -913,6 +925,117 @@ mod tests {
                 order: choose,
                 reason: "this agent does not let Julka choose a model".into(),
             }
+        );
+    }
+
+    fn past(id: &str, title: Option<&str>) -> PastSession {
+        PastSession {
+            id: id.into(),
+            title: title.map(str::to_owned),
+            updated_at: Some("2026-12-01T10:00:00Z".into()),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_past_sessions_of_a_project_are_listed_page_after_page() {
+        let bench = Bench::new();
+        let agent = FakeAgent::listing_sessions();
+        let log = bench.launcher.prepare(agent.clone());
+
+        let sessions = bench
+            .supervisor
+            .list_sessions(&command(), Path::new("/repo"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            sessions,
+            [
+                past("s-new", Some("Fix the build")),
+                past("s-old", None),
+                past("s-oldest", Some("First steps")),
+            ]
+        );
+        assert_eq!(
+            agent.seen(),
+            [
+                Seen::List("/repo".into(), None),
+                Seen::List("/repo".into(), Some("2".into())),
+            ]
+        );
+        assert!(log.lock().unwrap().stopped);
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_cannot_list_sessions_says_so() {
+        let bench = Bench::new();
+        let log = bench.launcher.prepare(FakeAgent::default());
+
+        let listed = bench
+            .supervisor
+            .list_sessions(&command(), Path::new("/repo"))
+            .await;
+
+        assert!(matches!(listed, Err(ListError::CannotList)));
+        assert!(log.lock().unwrap().stopped);
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_refuses_to_list_is_an_error() {
+        let bench = Bench::new();
+        bench.launcher.prepare(FakeAgent::refusing_to_list());
+
+        let listed = bench
+            .supervisor
+            .list_sessions(&command(), Path::new("/repo"))
+            .await;
+
+        assert!(matches!(listed, Err(ListError::Agent(_))));
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_cannot_launch_lists_nothing() {
+        let bench = Bench::new();
+
+        let listed = bench
+            .supervisor
+            .list_sessions(&command(), Path::new("/repo"))
+            .await;
+
+        assert!(matches!(listed, Err(ListError::Launch(_))));
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_never_answers_the_listing_is_given_up() {
+        let bench = Bench::with_open_timeout(Duration::from_millis(50));
+        bench.launcher.prepare(FakeAgent::silent());
+
+        let listed = bench
+            .supervisor
+            .list_sessions(&command(), Path::new("/repo"))
+            .await;
+
+        assert!(matches!(listed, Err(ListError::TimedOut)));
+    }
+
+    #[test]
+    fn listing_errors_explain_themselves() {
+        assert_eq!(
+            ListError::Launch(std::io::Error::other("npx not found")).to_string(),
+            "the agent could not start: npx not found"
+        );
+        assert_eq!(
+            ListError::CannotList.to_string(),
+            "this agent cannot list its sessions"
+        );
+        assert_eq!(
+            ListError::TimedOut.to_string(),
+            "the agent did not answer in time"
+        );
+        assert!(
+            ListError::Agent(agent_client_protocol::Error::internal_error())
+                .to_string()
+                .starts_with("the agent could not list its sessions: ")
         );
     }
 

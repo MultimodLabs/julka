@@ -7,11 +7,13 @@ use std::time::Duration;
 
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
-    CancelNotification, InitializeRequest, InitializeResponse, NewSessionRequest,
-    NewSessionResponse, PermissionOption, PermissionOptionKind, PromptRequest, PromptResponse,
-    RequestPermissionOutcome, RequestPermissionRequest, SessionConfigOption,
-    SessionConfigOptionCategory, SessionConfigSelectOption, SessionId, SessionNotification,
-    SetSessionConfigOptionRequest, SetSessionConfigOptionResponse, StopReason, ToolCallUpdate,
+    AgentCapabilities, CancelNotification, InitializeRequest, InitializeResponse,
+    ListSessionsRequest, ListSessionsResponse, NewSessionRequest, NewSessionResponse,
+    PermissionOption, PermissionOptionKind, PromptRequest, PromptResponse,
+    RequestPermissionOutcome, RequestPermissionRequest, SessionCapabilities, SessionConfigOption,
+    SessionConfigOptionCategory, SessionConfigSelectOption, SessionId, SessionInfo,
+    SessionListCapabilities, SessionNotification, SetSessionConfigOptionRequest,
+    SetSessionConfigOptionResponse, StopReason, ToolCallUpdate,
 };
 use agent_client_protocol::{
     Agent, Channel, Client, ConnectTo, DynConnectTo, Error, UntypedMessage,
@@ -40,6 +42,7 @@ pub(crate) enum Seen {
     NewSession(PathBuf),
     Prompt(String),
     Model(String),
+    List(PathBuf, Option<String>),
     Answer(RequestPermissionOutcome),
     Refusal(String),
     Cancel,
@@ -54,10 +57,18 @@ pub(crate) struct FakeAgent {
     refuses_sessions: bool,
     silent: bool,
     offers_models: bool,
+    lists_sessions: bool,
+    refuses_listing: bool,
 }
 
 pub(crate) fn tool_call(id: &str) -> Value {
     json!({"toolCallId": id, "name": "Bash", "title": "Run tests", "rawInput": {"command": "cargo test"}})
+}
+
+fn past_session(id: &str, cwd: &std::path::Path, title: Option<&str>) -> SessionInfo {
+    SessionInfo::new(id.to_owned(), cwd.to_path_buf())
+        .title(title.map(str::to_owned))
+        .updated_at("2026-12-01T10:00:00Z".to_owned())
 }
 
 const OFFERED_MODELS: [&str; 2] = ["opus", "haiku"];
@@ -94,6 +105,20 @@ impl FakeAgent {
         Self {
             offers_models: true,
             ..Self::default()
+        }
+    }
+
+    pub(crate) fn listing_sessions() -> Self {
+        Self {
+            lists_sessions: true,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn refusing_to_list() -> Self {
+        Self {
+            refuses_listing: true,
+            ..Self::listing_sessions()
         }
     }
 
@@ -157,8 +182,13 @@ impl FakeAgent {
     }
 
     async fn serve(self, channel: Channel) -> Result<(), Error> {
-        let (on_new, on_prompt, on_cancel, on_model) =
-            (self.clone(), self.clone(), self.clone(), self.clone());
+        let (on_new, on_prompt, on_cancel, on_model, on_list) = (
+            self.clone(),
+            self.clone(),
+            self.clone(),
+            self.clone(),
+            self.clone(),
+        );
         let quit = self.quit.clone();
         Agent
             .v1()
@@ -167,7 +197,16 @@ impl FakeAgent {
                     if self.silent {
                         pending::<()>().await;
                     }
-                    responder.respond(InitializeResponse::new(request.protocol_version))
+                    let listing = self
+                        .lists_sessions
+                        .then(SessionListCapabilities::new);
+                    responder.respond(
+                        InitializeResponse::new(request.protocol_version).agent_capabilities(
+                            AgentCapabilities::new().session_capabilities(
+                                SessionCapabilities::new().list(listing),
+                            ),
+                        ),
+                    )
                 },
                 on_receive_request!(),
             )
@@ -261,6 +300,29 @@ impl FakeAgent {
                         return responder.respond_with_error(Error::invalid_params());
                     }
                     responder.respond(SetSessionConfigOptionResponse::new(model_options(&chosen)))
+                },
+                on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |request: ListSessionsRequest, responder, _client| {
+                    let cwd = request.cwd.unwrap_or_default();
+                    on_list.saw(Seen::List(cwd.clone(), request.cursor.clone()));
+                    if on_list.refuses_listing {
+                        return responder.respond_with_error(Error::internal_error());
+                    }
+                    let page = match request.cursor.as_deref() {
+                        None => ListSessionsResponse::new(vec![
+                            past_session("s-new", &cwd, Some("Fix the build")),
+                            past_session("s-old", &cwd, None),
+                        ])
+                        .next_cursor("2".to_owned()),
+                        Some(_) => ListSessionsResponse::new(vec![past_session(
+                            "s-oldest",
+                            &cwd,
+                            Some("First steps"),
+                        )]),
+                    };
+                    responder.respond(page)
                 },
                 on_receive_request!(),
             )
