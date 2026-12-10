@@ -24,6 +24,8 @@ pub enum AgentEvent {
     },
     UserText {
         text: String,
+        interrupted: bool,
+        pastes: Vec<Paste>,
     },
     ToolCall {
         id: String,
@@ -147,4 +149,42 @@ pub enum AgentState {
     Working,
     WaitingForUser,
     Idle,
+}
+
+#[cfg_attr(
+    feature = "bindings",
+    derive(serde::Serialize, specta::Type),
+    serde(rename_all = "camelCase")
+)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Paste {
+    pub content: String,
+    pub lines: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserPrompt {
+    pub text: String,
+    pub interrupted: bool,
+    pub pastes: Vec<Paste>,
+}
+
+impl UserPrompt {
+    pub fn plain(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            interrupted: false,
+            pastes: Vec::new(),
+        }
+    }
+}
+
+impl From<UserPrompt> for AgentEvent {
+    fn from(prompt: UserPrompt) -> Self {
+        Self::UserText {
+            text: prompt.text,
+            interrupted: prompt.interrupted,
+            pastes: prompt.pastes,
+        }
+    }
 }

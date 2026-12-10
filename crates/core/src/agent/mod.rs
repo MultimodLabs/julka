@@ -4,8 +4,8 @@ pub(crate) mod registry;
 mod session;
 
 pub use event::{
-    AgentEvent, AgentState, FailureReason, ModelChoice, PromptOutcome, QuotaPeriod, QuotaStatus,
-    QuotaWindow,
+    AgentEvent, AgentState, FailureReason, ModelChoice, Paste, PromptOutcome, QuotaPeriod,
+    QuotaStatus, QuotaWindow, UserPrompt,
 };
 pub use launch::AgentLaunch;
 pub use session::{

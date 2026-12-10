@@ -2,25 +2,28 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import ClipboardPaste from '@lucide/svelte/icons/clipboard-paste';
   import * as Collapsible from '#lib/components/ui/collapsible/index.js';
-  import { linesOf, readPrompt } from '#lib/sessions/prompt.js';
+  import type { Paste } from '#lib/bindings.js';
+  import { linesOf } from '#lib/sessions/pastes.js';
 
-  let { text }: { text: string } = $props();
-
-  const prompt = $derived(readPrompt(text));
+  let {
+    text,
+    interrupted,
+    pastes
+  }: { text: string; interrupted: boolean; pastes: readonly Paste[] } = $props();
 </script>
 
 <div class="flex flex-col items-end gap-1">
-  {#if prompt.interrupted}
+  {#if interrupted}
     <p class="text-xs text-muted-foreground">Interrupted</p>
   {/if}
-  {#if prompt.text !== ''}
+  {#if text !== ''}
     <p
       class="w-fit max-w-[80%] rounded-lg bg-muted px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap"
     >
-      {prompt.text}
+      {text}
     </p>
   {/if}
-  {#each prompt.pastes as paste, index (index)}
+  {#each pastes as paste, index (index)}
     <Collapsible.Root class="w-full max-w-[80%] rounded-lg border text-xs">
       <Collapsible.Trigger
         class="group/paste flex w-full items-center gap-2 px-3 py-2 text-muted-foreground hover:text-foreground"

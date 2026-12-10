@@ -7,12 +7,14 @@ use agent_client_protocol::v1::schema::{
 use serde_json::Value;
 
 use crate::agent::{AgentEvent, FailureReason, PromptOutcome};
+use crate::providers::Transcript;
 use crate::providers::claude::quota;
 
 const CLAUDE_RATE_LIMIT: &str = "_claude/rateLimit";
 
 #[derive(Debug, Default)]
 pub struct UpdateTranslator {
+    transcript: Transcript,
     open_tool_calls: HashMap<String, OpenToolCall>,
     finished_tool_calls: HashSet<String>,
     session_cost_usd: Option<f64>,
@@ -33,6 +35,13 @@ impl OpenToolCall {
 }
 
 impl UpdateTranslator {
+    pub fn reading(transcript: Transcript) -> Self {
+        Self {
+            transcript,
+            ..Self::default()
+        }
+    }
+
     pub fn translate(&mut self, update: SessionUpdate) -> Vec<AgentEvent> {
         match update {
             SessionUpdate::AgentMessageChunk(chunk) => text_of(chunk)
@@ -40,7 +49,7 @@ impl UpdateTranslator {
                 .into_iter()
                 .collect(),
             SessionUpdate::UserMessageChunk(chunk) => text_of(chunk)
-                .map(|text| AgentEvent::UserText { text })
+                .map(|text| AgentEvent::from(self.transcript.read(&text)))
                 .into_iter()
                 .collect(),
             SessionUpdate::ToolCall(call) => self.started(call),
@@ -261,6 +270,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::agent::UserPrompt;
     use crate::agent::{FailureReason, QuotaPeriod, QuotaStatus, QuotaWindow};
 
     fn update(wire: Value) -> SessionUpdate {
@@ -303,8 +313,21 @@ mod tests {
             translated(vec![
                 json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "Fix the build"}})
             ]),
+            vec![AgentEvent::from(UserPrompt::plain("Fix the build"))]
+        );
+    }
+
+    #[test]
+    fn what_the_user_said_is_read_with_the_transcript_of_the_agent() {
+        let mut translator = UpdateTranslator::reading(Transcript::Claude);
+        let update = serde_json::from_value(json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "[Request interrupted by user]ok"}})).unwrap();
+
+        assert_eq!(
+            translator.translate(update),
             vec![AgentEvent::UserText {
-                text: "Fix the build".into()
+                text: "ok".into(),
+                interrupted: true,
+                pastes: Vec::new()
             }]
         );
     }

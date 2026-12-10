@@ -54,7 +54,7 @@
     {#snippet children(entry: Entry)}
       <div class="px-3 py-1">
         {#if entry.kind === 'prompt'}
-          <PromptMessage text={entry.text} />
+          <PromptMessage text={entry.text} interrupted={entry.interrupted} pastes={entry.pastes} />
         {:else if entry.kind === 'text'}
           <Response content={entry.text} class="text-sm" />
         {:else if entry.kind === 'tool'}

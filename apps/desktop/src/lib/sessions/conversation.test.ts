@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentEvent, SessionChange } from '#lib/bindings.js';
+import type { AgentEvent, Paste, SessionChange } from '#lib/bindings.js';
 import {
   applyChange,
   emptyConversation,
@@ -12,6 +12,13 @@ import {
 
 function agent(event: AgentEvent): SessionChange {
   return { type: 'agent', event };
+}
+
+function said(
+  text: string,
+  { interrupted = false, pastes = [] }: { interrupted?: boolean; pastes?: Paste[] } = {}
+): SessionChange {
+  return agent({ type: 'user_text', text, interrupted, pastes });
 }
 
 function after(...changes: SessionChange[]): Conversation {
@@ -79,17 +86,33 @@ describe('conversation', () => {
     ]);
   });
 
-  it('joins what the user said in pieces in an earlier turn', () => {
+  it('joins the interruption, the text and the pastes of one message said in pieces', () => {
+    const paste = { content: 'Node.js v26', lines: 1 };
     const replayed = after(
-      agent({ type: 'user_text', text: 'Fix ' }),
-      agent({ type: 'user_text', text: 'the build' })
+      said('', { interrupted: true }),
+      said('regarde'),
+      said('', { pastes: [paste] })
     );
+
+    expect(replayed.entries).toMatchObject([
+      { kind: 'prompt', text: 'regarde', interrupted: true, pastes: [paste] }
+    ]);
+  });
+
+  it('marks a prompt the user sends as neither interrupted nor pasted', () => {
+    expect(withPrompt(emptyConversation, 'Again').entries).toMatchObject([
+      { kind: 'prompt', text: 'Again', interrupted: false, pastes: [] }
+    ]);
+  });
+
+  it('joins what the user said in pieces in an earlier turn', () => {
+    const replayed = after(said('Fix '), said('the build'));
 
     expect(replayed.entries).toMatchObject([{ kind: 'prompt', text: 'Fix the build' }]);
   });
 
   it('keeps a prompt the user sends apart from the one before', () => {
-    const asked = withPrompt(after(agent({ type: 'user_text', text: 'Fix the build' })), 'Again');
+    const asked = withPrompt(after(said('Fix the build')), 'Again');
 
     expect(asked.entries).toMatchObject([
       { kind: 'prompt', text: 'Fix the build' },
@@ -98,10 +121,7 @@ describe('conversation', () => {
   });
 
   it('shows what the user said in an earlier turn', () => {
-    const replayed = after(
-      agent({ type: 'user_text', text: 'Fix the build' }),
-      agent({ type: 'assistant_text', text: 'Done.' })
-    );
+    const replayed = after(said('Fix the build'), agent({ type: 'assistant_text', text: 'Done.' }));
 
     expect(replayed.entries).toMatchObject([
       { kind: 'prompt', text: 'Fix the build' },

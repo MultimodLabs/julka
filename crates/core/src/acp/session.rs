@@ -25,6 +25,7 @@ use crate::agent::{
 };
 use crate::process::AgentHandle;
 use crate::providers::DecodeError;
+use crate::providers::Transcript;
 
 type Refusal = Box<dyn std::error::Error + Send + Sync>;
 
@@ -82,7 +83,8 @@ impl<H: AgentHandle> SessionActor<H> {
                 publisher.agent(AgentEvent::StateChanged {
                     state: AgentState::Idle,
                 });
-                let mut conversation = Conversation::new(publisher.clone(), session.model_option);
+                let mut conversation =
+                    Conversation::new(publisher.clone(), session.model_option, setup.transcript);
                 let mut active = session.session;
                 conversation.replay(&mut active);
                 let _ = opened.take().map(|opened| opened.send(Ok(())));
@@ -183,11 +185,15 @@ struct Conversation {
 }
 
 impl Conversation {
-    fn new(publisher: Publisher, model_option: Option<SessionConfigId>) -> Self {
+    fn new(
+        publisher: Publisher,
+        model_option: Option<SessionConfigId>,
+        transcript: Transcript,
+    ) -> Self {
         let (model_answers, answered_models) = unbounded_channel();
         Self {
             publisher,
-            translator: UpdateTranslator::default(),
+            translator: UpdateTranslator::reading(transcript),
             permissions: HashMap::new(),
             working: false,
             model_option,

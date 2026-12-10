@@ -4,7 +4,7 @@ use serde_json::json;
 use crate::acp::SessionSetup;
 use crate::agent::AgentLaunch;
 use crate::process::CommandSpec;
-use crate::providers::AgentProfile;
+use crate::providers::{AgentProfile, Transcript};
 
 const ADAPTER: &str = "@agentclientprotocol/claude-agent-acp@0.116.0";
 const ASK_BEFORE_ACTING: &str = "default";
@@ -32,6 +32,7 @@ impl AgentProfile for ClaudeAcp {
             mode: Some(ASK_BEFORE_ACTING.into()),
             model: launch.model.clone(),
             meta: without_remote_control(),
+            transcript: Transcript::Claude,
         }
     }
 }
@@ -96,6 +97,7 @@ mod tests {
                 resume: Some("earlier".into()),
                 mode: Some("default".into()),
                 model: Some("haiku".into()),
+                transcript: Transcript::Claude,
                 meta: json!({
                     "claudeCode": {"options": {"settings": {"remoteControlAtStartup": false}}}
                 })
