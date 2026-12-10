@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '#lib/components/ui/button/index.js';
   let { draft = $bindable(), onSend }: { draft: string; onSend: () => Promise<void> } = $props();
 
   let sending = $state(false);
@@ -20,7 +21,7 @@
 
 <form onsubmit={submit}>
   <textarea bind:value={draft} rows="3" placeholder="Ask Claude…" {@attach focus}></textarea>
-  <button type="submit" disabled={sending || draft.trim() === ''}>Send</button>
+  <Button type="submit" size="sm" disabled={sending || draft.trim() === ''}>Send</Button>
 </form>
 
 <style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '#lib/components/ui/button/index.js';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Folder from '@lucide/svelte/icons/folder';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
@@ -40,7 +41,7 @@
   } = $props();
 
   const rowAction =
-    'absolute top-1 z-10 flex size-5 items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&>svg]:size-3.5';
+    "absolute top-1 z-10 size-5 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground dark:hover:bg-sidebar-accent [&_svg:not([class*='size-'])]:size-3.5";
   const hiddenUntilHover =
     'opacity-0 group-hover/project:opacity-100 group-focus-within/project:opacity-100';
 
@@ -74,7 +75,9 @@
               <Sidebar.MenuItem>
                 <div class="group/project relative">
                   {#if expandable(project.path)}
-                    <button
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
                       class={[rowAction, 'left-1 opacity-100']}
                       title={open
                         ? `Hide the sessions of ${project.name}`
@@ -83,7 +86,7 @@
                       onclick={() => onToggle(project.path)}
                     >
                       <ChevronRight class={['transition-transform', open && 'rotate-90']} />
-                    </button>
+                    </Button>
                   {/if}
                   <Sidebar.MenuButton
                     size="sm"
@@ -99,24 +102,33 @@
                     {/if}
                     <span>{project.name}</span>
                   </Sidebar.MenuButton>
-                  <button
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
                     class={[rowAction, 'right-7', hiddenUntilHover]}
                     title="Start a new session in {project.name}"
                     onclick={() => onNewSession(project.path)}
                   >
                     <Plus />
-                  </button>
+                  </Button>
                   <DropdownMenu.Root>
-                    <DropdownMenu.Trigger
-                      class={[
-                        rowAction,
-                        'right-1',
-                        hiddenUntilHover,
-                        'data-[state=open]:opacity-100'
-                      ]}
-                      title="More actions for {project.name}"
-                    >
-                      <Ellipsis />
+                    <DropdownMenu.Trigger>
+                      {#snippet child({ props })}
+                        <Button
+                          {...props}
+                          variant="ghost"
+                          size="icon-xs"
+                          class={[
+                            rowAction,
+                            'right-1',
+                            hiddenUntilHover,
+                            'data-[state=open]:opacity-100'
+                          ]}
+                          title="More actions for {project.name}"
+                        >
+                          <Ellipsis />
+                        </Button>
+                      {/snippet}
                     </DropdownMenu.Trigger>
                     <DropdownMenu.Content side="right" align="start" class="text-xs">
                       <DropdownMenu.Item

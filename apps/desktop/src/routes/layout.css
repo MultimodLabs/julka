@@ -153,16 +153,4 @@
     background: #242424;
     border-radius: 4px;
   }
-
-  button:not([data-slot]) {
-    padding: 4px 10px;
-    color: inherit;
-    background: #2d2d2d;
-    border: 1px solid #444;
-    border-radius: 4px;
-  }
-
-  button:disabled {
-    opacity: 0.5;
-  }
 }

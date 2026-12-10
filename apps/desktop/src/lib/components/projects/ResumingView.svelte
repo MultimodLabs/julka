@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '#lib/components/ui/button/index.js';
   import { Skeleton } from '#lib/components/ui/skeleton/index.js';
   import type { PastSession } from '#lib/bindings.js';
 
@@ -16,7 +17,7 @@
   <div class="flex flex-1 flex-col gap-3 p-4 text-sm">
     {#if failure}
       <p class="text-red-400">This session could not be resumed: {failure}</p>
-      <button class="self-start" onclick={onRetry}>Retry</button>
+      <Button variant="outline" size="sm" class="self-start" onclick={onRetry}>Retry</Button>
     {:else}
       <p class="text-xs text-muted-foreground">Loading history…</p>
       <Skeleton class="h-4 w-2/3" />
