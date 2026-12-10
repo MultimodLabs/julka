@@ -10,7 +10,7 @@
   import SessionIcon from '#lib/components/SessionIcon.svelte';
   import * as Sidebar from '#lib/components/ui/sidebar/index.js';
   import type { SessionId } from '#lib/bindings.js';
-  import type { SessionGroup, SessionRow } from '#lib/workspace/workspace.svelte.js';
+  import type { SessionGroup, SessionRow } from '#lib/workspace/sidebar.js';
 
   let {
     groups,
