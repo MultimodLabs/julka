@@ -25,6 +25,19 @@ describe('session', () => {
     expect(session.title).toBe('Fix the checkout');
   });
 
+  it('is titled by what was typed in its first prompt, without markers or pastes', () => {
+    const { session } = setup();
+    session.apply({
+      type: 'agent',
+      event: {
+        type: 'user_text',
+        text: '[Request interrupted by user]regarde\n<pasted_content id="a">\nlog\n</pasted_content id="a">'
+      }
+    });
+
+    expect(session.title).toBe('regarde');
+  });
+
   it('keeps the title of the session it resumes', () => {
     const resumed = new Session(8, '/repo', new FakeBackend(), {
       id: 's-old',
