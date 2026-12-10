@@ -12,6 +12,7 @@ const MAIN_WINDOW: &str = "main";
 const TRAY: &str = "main";
 const SHOW: &str = "show";
 const QUIT: &str = "quit";
+#[cfg(target_os = "macos")]
 const QUIT_SHORTCUT: &str = "CmdOrCtrl+Q";
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
 
