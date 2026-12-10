@@ -2,7 +2,7 @@ use std::fmt;
 use std::io;
 
 use crate::agent::AgentEvent;
-use crate::providers::DecodeError;
+use crate::agent::DecodeError;
 
 #[cfg_attr(
     feature = "bindings",

@@ -1,5 +1,6 @@
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
@@ -11,17 +12,17 @@ use agent_client_protocol::v1::{ActiveSession, ConnectionTo};
 use agent_client_protocol::{Agent, Error};
 use serde_json::Value;
 
+use crate::acp::Dialect;
 use crate::agent::ModelChoice;
-use crate::providers::Transcript;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct SessionSetup {
     pub cwd: PathBuf,
     pub resume: Option<String>,
     pub mode: Option<String>,
     pub model: Option<String>,
     pub meta: Option<Meta>,
-    pub transcript: Transcript,
+    pub dialect: Arc<dyn Dialect>,
 }
 
 #[derive(Debug)]
@@ -194,6 +195,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::acp::PlainDialect;
 
     #[derive(Clone, Copy)]
     struct FakeAgent {
@@ -334,7 +336,7 @@ mod tests {
             mode: None,
             model: None,
             meta: None,
-            transcript: Transcript::Plain,
+            dialect: Arc::new(PlainDialect),
         }
     }
 

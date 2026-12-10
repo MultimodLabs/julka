@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use agent_client_protocol::v1::schema::{
@@ -16,16 +17,16 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
+use crate::acp::Dialect;
 use crate::acp::{
     Decision, SessionSetup, UpdateTranslator, answer, chosen_model, open, permission_requested,
 };
+use crate::agent::DecodeError;
 use crate::agent::registry::SessionRegistry;
 use crate::agent::{
     AgentEvent, AgentState, SessionChange, SessionId, SessionOrder, SessionUpdate, StartError,
 };
 use crate::process::AgentHandle;
-use crate::providers::DecodeError;
-use crate::providers::Transcript;
 
 type Refusal = Box<dyn std::error::Error + Send + Sync>;
 
@@ -83,8 +84,11 @@ impl<H: AgentHandle> SessionActor<H> {
                 publisher.agent(AgentEvent::StateChanged {
                     state: AgentState::Idle,
                 });
-                let mut conversation =
-                    Conversation::new(publisher.clone(), session.model_option, setup.transcript);
+                let mut conversation = Conversation::new(
+                    publisher.clone(),
+                    session.model_option,
+                    setup.dialect.clone(),
+                );
                 let mut active = session.session;
                 conversation.replay(&mut active);
                 let _ = opened.take().map(|opened| opened.send(Ok(())));
@@ -188,12 +192,12 @@ impl Conversation {
     fn new(
         publisher: Publisher,
         model_option: Option<SessionConfigId>,
-        transcript: Transcript,
+        dialect: Arc<dyn Dialect>,
     ) -> Self {
         let (model_answers, answered_models) = unbounded_channel();
         Self {
             publisher,
-            translator: UpdateTranslator::reading(transcript),
+            translator: UpdateTranslator::reading(dialect),
             permissions: HashMap::new(),
             working: false,
             model_option,
