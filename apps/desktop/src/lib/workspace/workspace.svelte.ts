@@ -3,7 +3,10 @@ import type { ProjectStore } from '#lib/backend/backend.js';
 import type { PastSession, Project, SessionId } from '#lib/bindings.js';
 import type { SessionRegistry } from '#lib/sessions/registry.svelte.js';
 import type { Session } from '#lib/sessions/session.svelte.js';
+import { OpenSessions } from './open-sessions.svelte.js';
 import { PastSessions } from './past-sessions.svelte.js';
+import { ProjectFolding } from './folding.svelte.js';
+import { View } from './view.svelte.js';
 import {
   folderLabel,
   sessionGroups,
@@ -26,24 +29,22 @@ export type Location = {
 export class Workspace {
   projects = $state<Project[]>([]);
   home = $state<string | null>(null);
-  private selected = $state<string | null>(null);
-  private selectedSession = $state<SessionId | null>(null);
-  private previewed = $state<string | null>(null);
-  private readonly open = new SvelteMap<string, SessionId[]>();
+  private readonly view = new View();
+  private readonly folding = new ProjectFolding();
   private readonly resuming = new SvelteMap<string, Promise<Session>>();
   private readonly removing = new SvelteSet<string>();
   private readonly closing = new SvelteSet<SessionId>();
   private readonly launching = new SvelteSet<SessionId>();
   private readonly resumeFailures = new SvelteMap<string, string>();
   private readonly onlyLookedAt = new SvelteSet<SessionId>();
-  private readonly folded = new SvelteSet<string>();
   private readonly starts = new SvelteMap<number, Start>();
   private nextStart = 0;
   readonly current = $derived(
-    this.projects.find((project) => project.path === this.selected) ?? null
+    this.projects.find((project) => project.path === this.view.project) ?? null
   );
 
   private readonly history: PastSessions;
+  private readonly open: OpenSessions;
 
   constructor(
     private readonly registry: SessionRegistry,
@@ -52,17 +53,18 @@ export class Workspace {
     this.history = new PastSessions(registry, (path) =>
       this.projects.some((project) => project.path === path)
     );
+    this.open = new OpenSessions(registry);
   }
 
   get currentSession(): Session | null {
-    return this.selectedSession === null
+    return this.view.session === null
       ? null
-      : (this.registry.sessions.get(this.selectedSession) ?? null);
+      : (this.registry.sessions.get(this.view.session) ?? null);
   }
 
   get currentPast(): PastSession | null {
-    if (this.previewed === null || this.selected === null) return null;
-    return this.pastSession(this.selected, this.previewed);
+    if (this.view.past === null || this.view.project === null) return null;
+    return this.pastSession(this.view.project, this.view.past);
   }
 
   get location(): Location | null {
@@ -94,8 +96,7 @@ export class Workspace {
       (known) => projectOf(known.project) !== undefined
     );
     for (const session of adopted) {
-      const path = projectOf(session.project)?.path ?? session.project;
-      this.open.set(path, [...(this.open.get(path) ?? []), session.id]);
+      this.open.add(projectOf(session.project)?.path ?? session.project, session.id);
     }
   }
 
@@ -128,27 +129,22 @@ export class Workspace {
     }
     await this.store.remove(path);
     this.projects = this.projects.filter((project) => project.path !== path);
-    this.open.delete(path);
+    this.open.forgetProject(path);
     this.history.forget(path);
-    if (this.selected === path) {
-      this.selected = null;
-      this.selectedSession = null;
+    if (this.view.project === path) {
+      this.view.clear();
     }
   }
 
   select(path: string): void {
-    this.folded.delete(path);
     this.leave(null);
-    this.selected = path;
-    this.selectedSession = null;
-    this.previewed = null;
+    this.folding.unfold(path);
+    this.view.showProject(path);
     void this.refreshPast(path);
   }
 
   clickProject(path: string): void {
-    const inView =
-      this.selected === path && this.selectedSession === null && this.previewed === null;
-    if (inView) {
+    if (this.view.showsProjectAlone(path)) {
       this.toggleProject(path);
     } else {
       this.select(path);
@@ -156,25 +152,21 @@ export class Workspace {
   }
 
   toggleProject(path: string): void {
-    if (!this.folded.delete(path)) {
-      this.folded.add(path);
-    }
+    this.folding.toggle(path);
   }
 
   isFolded(path: string): boolean {
-    return this.folded.has(path);
+    return this.folding.isFolded(path);
   }
 
   openSession(id: SessionId): void {
-    const path = this.projectOf(id);
+    const path = this.open.projectOf(id);
     if (path !== undefined) {
-      if (path !== this.selected) {
+      if (path !== this.view.project) {
         void this.refreshPast(path);
       }
       this.leave(id);
-      this.selected = path;
-      this.selectedSession = id;
-      this.previewed = null;
+      this.view.showSession(path, id);
     }
   }
 
@@ -188,9 +180,7 @@ export class Workspace {
 
   async openPast(path: string, id: string): Promise<void> {
     this.leave(null);
-    this.selected = path;
-    this.selectedSession = null;
-    this.previewed = id;
+    this.view.showPast(path, id);
     this.resumeFailures.delete(id);
     const wasRunning = this.sessionsOf(path).some((session) => session.runs(id));
     const session = await this.resume(path, this.pastSession(path, id)).catch((error: unknown) => {
@@ -198,7 +188,7 @@ export class Workspace {
       return null;
     });
     if (session === null || wasRunning) return;
-    if (this.selectedSession === session.id) {
+    if (this.view.session === session.id) {
       this.onlyLookedAt.add(session.id);
     } else {
       await this.closeIfUntouched(session.id);
@@ -210,7 +200,7 @@ export class Workspace {
   }
 
   sessionsOf(path: string): Session[] {
-    return (this.open.get(path) ?? []).flatMap((id) => this.registry.sessions.get(id) ?? []);
+    return this.open.of(path);
   }
 
   pastSessionsOf(path: string): PastSession[] | null {
@@ -232,12 +222,12 @@ export class Workspace {
 
   private visibleRows(path: string, searching: boolean): SessionRow[] {
     const showsPast =
-      (searching || path === this.selected) && this.history.failureOf(path) === null;
+      (searching || path === this.view.project) && this.history.failureOf(path) === null;
     return this.rowsOf(path).filter((row) => row.kind !== 'past' || showsPast);
   }
 
   get startingInView(): boolean {
-    const view = this.selection();
+    const view = this.view.key();
     return [...this.starts.values()].some((start) => start.from === view);
   }
 
@@ -281,7 +271,7 @@ export class Workspace {
 
   async restart(id: SessionId): Promise<Session> {
     const ended = this.registry.sessions.get(id);
-    const path = this.projectOf(id);
+    const path = this.open.projectOf(id);
     if (ended === undefined || path === undefined) {
       throw new Error('This session is no longer open');
     }
@@ -316,7 +306,7 @@ export class Workspace {
     if (session) {
       await stopIfRunning(session);
     }
-    const path = this.projectOf(id);
+    const path = this.open.projectOf(id);
     this.registry.forget(id);
     if (path === undefined) return;
     this.forget(path, id);
@@ -343,7 +333,7 @@ export class Workspace {
     past: PastSession | null,
     folder = past?.cwd ?? path
   ): Promise<Session> {
-    const startedFrom = this.selection();
+    const startedFrom = this.view.key();
     const session = this.registry.create(folder, past, path);
     const start = past === null ? this.markStarting(path, folder, startedFrom) : null;
     this.launching.add(session.id);
@@ -361,8 +351,8 @@ export class Workspace {
     if (!this.registry.sessions.has(session.id)) {
       throw new Error('The session was closed while Claude was starting');
     }
-    this.open.set(path, [...(this.open.get(path) ?? []), session.id]);
-    if (this.selection() === startedFrom) {
+    this.open.add(path, session.id);
+    if (this.view.key() === startedFrom) {
       this.openSession(session.id);
     }
     return session;
@@ -375,7 +365,7 @@ export class Workspace {
   }
 
   private leave(next: SessionId | null): void {
-    const current = this.selectedSession;
+    const current = this.view.session;
     if (current === null || current === next || !this.onlyLookedAt.has(current)) return;
     this.onlyLookedAt.delete(current);
     void this.closeIfUntouched(current);
@@ -386,24 +376,11 @@ export class Workspace {
     await this.closeSession(id).catch(() => undefined);
   }
 
-  private selection(): string {
-    return `${this.selected}|${this.selectedSession}|${this.previewed}`;
-  }
-
   private forget(path: string, id: SessionId): void {
     this.registry.forget(id);
     this.onlyLookedAt.delete(id);
-    this.open.set(
-      path,
-      (this.open.get(path) ?? []).filter((open) => open !== id)
-    );
-    if (this.selectedSession === id) {
-      this.selectedSession = null;
-    }
-  }
-
-  private projectOf(id: SessionId): string | undefined {
-    return [...this.open].find(([, ids]) => ids.includes(id))?.[0];
+    this.open.remove(path, id);
+    this.view.dropSession(id);
   }
 
   private pastSession(path: string, resume: string): PastSession {

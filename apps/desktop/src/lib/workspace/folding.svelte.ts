@@ -1,4 +1,4 @@
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { SessionId } from '#lib/bindings.js';
 import { normalized } from './paths.js';
 import type { SessionGroup } from './sidebar.js';
@@ -40,4 +40,22 @@ function holdsSelection(group: SessionGroup, context: FoldingContext): boolean {
       ? row.session.id === context.selectedSession
       : row.past.id === context.selectedPast;
   });
+}
+
+export class ProjectFolding {
+  private readonly folded = new SvelteSet<string>();
+
+  toggle(path: string): void {
+    if (!this.folded.delete(path)) {
+      this.folded.add(path);
+    }
+  }
+
+  unfold(path: string): void {
+    this.folded.delete(path);
+  }
+
+  isFolded(path: string): boolean {
+    return this.folded.has(path);
+  }
 }
