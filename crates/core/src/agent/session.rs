@@ -97,6 +97,7 @@ impl std::error::Error for UnknownSession {}
 #[derive(Debug)]
 pub enum StartError {
     AlreadyRunning(SessionId),
+    ShuttingDown,
     Launch(io::Error),
     Open {
         reason: String,
@@ -110,6 +111,7 @@ impl fmt::Display for StartError {
             Self::AlreadyRunning(session) => {
                 write!(formatter, "session {} is already running", session.0)
             }
+            Self::ShuttingDown => write!(formatter, "Julka is quitting"),
             Self::Launch(error) => write!(formatter, "the agent could not start: {error}"),
             Self::Open {
                 reason,
@@ -128,7 +130,7 @@ impl std::error::Error for StartError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Launch(error) => Some(error),
-            Self::AlreadyRunning(_) | Self::Open { .. } => None,
+            Self::AlreadyRunning(_) | Self::ShuttingDown | Self::Open { .. } => None,
         }
     }
 }
@@ -145,6 +147,7 @@ mod tests {
             StartError::AlreadyRunning(SessionId(3)).to_string(),
             "session 3 is already running"
         );
+        assert_eq!(StartError::ShuttingDown.to_string(), "Julka is quitting");
         assert_eq!(
             launch.to_string(),
             "the agent could not start: claude not found"

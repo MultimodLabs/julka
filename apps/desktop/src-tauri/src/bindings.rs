@@ -3,6 +3,7 @@ use tauri_specta::{Builder, collect_commands, collect_events};
 
 use crate::commands;
 use crate::events::SessionUpdated;
+use crate::lifecycle::{self, QuitRequested};
 
 pub const BINDINGS_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/lib/bindings.ts");
 
@@ -14,9 +15,10 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::order_session,
             commands::list_projects,
             commands::add_project,
-            commands::remove_project
+            commands::remove_project,
+            lifecycle::quit
         ])
-        .events(collect_events![SessionUpdated])
+        .events(collect_events![SessionUpdated, QuitRequested])
         .disable_serde_phases()
 }
 

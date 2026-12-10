@@ -23,3 +23,8 @@ export interface ProjectStore {
   add(path: string): Promise<Project>;
   remove(path: string): Promise<void>;
 }
+
+export interface AppLifecycle {
+  onQuitRequested(listener: () => void): Promise<() => void>;
+  quit(): Promise<void>;
+}

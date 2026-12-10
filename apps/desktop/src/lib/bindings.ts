@@ -12,10 +12,12 @@ export const commands = {
 	listProjects: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("list_projects", undefined, options),
 	addProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("add_project", { path }, options),
 	removeProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_project", { path }, options),
+	quit: (options?: InvokeOptions) => __TAURI_INVOKE<null>("quit", undefined, options),
 };
 
 /** Events */
 export const events = {
+	quitRequested: makeEvent<QuitRequested, QuitRequested>("quit-requested"),
 	sessionUpdated: makeEvent<SessionUpdated, SessionUpdated>("session-updated"),
 };
 
@@ -56,6 +58,8 @@ export type ProjectHistory = {
 };
 
 export type PromptOutcome = { type: "completed" } | { type: "cancelled" } | { type: "failed"; reason: FailureReason; message: string | null };
+
+export type QuitRequested = null;
 
 export type QuotaPeriod = { type: "five_hours" } | { type: "seven_days" } | { type: "other"; detail: string };
 

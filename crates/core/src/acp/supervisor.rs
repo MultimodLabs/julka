@@ -82,6 +82,13 @@ impl<L: AgentLauncher> Supervisor<L> {
     pub fn order(&self, session: SessionId, order: SessionOrder) -> Result<(), UnknownSession> {
         self.sessions.order(session, order)
     }
+
+    pub async fn shutdown(&self, grace: Duration) -> bool {
+        self.sessions.close();
+        tokio::time::timeout(grace, self.sessions.until_empty())
+            .await
+            .is_ok()
+    }
 }
 
 impl<L: AgentLauncher> Drop for Supervisor<L> {
@@ -303,6 +310,86 @@ mod tests {
                 interrupted: true,
                 pastes: Vec::new()
             })]
+        );
+    }
+
+    #[tokio::test]
+    async fn shutting_down_stops_every_session_and_waits_for_them_to_end() {
+        let mut bench = Bench::new();
+        let first = bench.start(&FakeAgent::default()).await;
+        let second = bench.launcher.prepare(FakeAgent::default());
+        bench
+            .supervisor
+            .start(SessionId(2), &command(), setup())
+            .await
+            .unwrap();
+
+        assert!(bench.supervisor.shutdown(WAIT).await);
+
+        assert!(first.lock().unwrap().stopped);
+        assert!(second.lock().unwrap().stopped);
+        for session in [SESSION, SessionId(2)] {
+            assert_eq!(
+                bench.supervisor.order(session, SessionOrder::Stop),
+                Err(UnknownSession(session))
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn shutting_down_stops_a_session_that_is_still_opening() {
+        let bench = Bench::new();
+        let log = bench.launcher.prepare(FakeAgent::silent());
+        let supervisor = Arc::new(bench.supervisor);
+        let starting = tokio::spawn({
+            let supervisor = supervisor.clone();
+            async move { supervisor.start(SESSION, &command(), setup()).await }
+        });
+        while !supervisor.sessions.contains(SESSION) {
+            tokio::task::yield_now().await;
+        }
+
+        assert!(supervisor.shutdown(WAIT).await);
+
+        assert!(matches!(
+            starting.await.unwrap(),
+            Err(StartError::Open { .. })
+        ));
+        assert!(log.lock().unwrap().stopped);
+    }
+
+    #[tokio::test]
+    async fn no_session_starts_once_shutting_down() {
+        let bench = Bench::new();
+        bench.supervisor.shutdown(WAIT).await;
+        bench.launcher.prepare(FakeAgent::default());
+
+        assert!(matches!(
+            bench.supervisor.start(SESSION, &command(), setup()).await,
+            Err(StartError::ShuttingDown)
+        ));
+    }
+
+    #[tokio::test]
+    async fn shutting_down_gives_up_on_a_session_that_does_not_end_in_time() {
+        let mut bench = Bench::new();
+        let log = bench.start(&FakeAgent::default()).await;
+        log.lock().unwrap().stop_delay = Duration::from_secs(60);
+
+        let waited = tokio::time::Instant::now();
+
+        assert!(!bench.supervisor.shutdown(Duration::from_millis(50)).await);
+        assert!(waited.elapsed() < WAIT);
+    }
+
+    #[tokio::test]
+    async fn shutting_down_without_sessions_returns_at_once() {
+        let bench = Bench::new();
+
+        assert!(
+            timeout(WAIT, bench.supervisor.shutdown(WAIT))
+                .await
+                .unwrap()
         );
     }
 
@@ -611,6 +698,24 @@ mod tests {
                 order: prompt("too late"),
                 reason: "the session has ended".into(),
             }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_second_stop_sent_as_the_session_ends_is_not_an_error() {
+        let mut bench = Bench::new();
+        let log = bench.start(&FakeAgent::default()).await;
+        log.lock().unwrap().stop_delay = Duration::from_millis(100);
+        bench.order(SessionOrder::Stop);
+        wait_until(|| log.lock().unwrap().stopped).await;
+
+        bench.order(SessionOrder::Stop);
+
+        assert!(matches!(bench.next().await, SessionChange::Ended { .. }));
+        assert!(
+            timeout(Duration::from_millis(200), bench.updates.recv())
+                .await
+                .is_err()
         );
     }
 
