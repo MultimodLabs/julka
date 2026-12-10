@@ -810,6 +810,59 @@ describe('workspace', () => {
     await starting;
   });
 
+  it('locates the project in view on its branch', async () => {
+    const { backend, workspace } = setup();
+    backend.worktrees = [{ path: '/code/julka', branch: 'release', main: true }];
+    await workspace.addProject('/code/julka');
+    await settled();
+
+    expect(workspace.location).toEqual({
+      project: 'julka',
+      worktree: null,
+      branch: 'release',
+      path: '/code/julka'
+    });
+  });
+
+  it('locates a session in view inside its worktree', async () => {
+    const { backend, workspace } = setup();
+    const worktree = { path: '/code/julka/worktrees/56064', branch: 'fix/checkout', main: false };
+    backend.worktrees = [{ path: '/code/julka', branch: 'release', main: true }, worktree];
+    await workspace.addProject('/code/julka');
+    await settled();
+
+    await workspace.startClaudeIn('/code/julka', worktree.path);
+
+    expect(workspace.location).toEqual({
+      project: 'julka',
+      worktree: '56064',
+      branch: 'fix/checkout',
+      path: '/code/julka/worktrees/56064'
+    });
+  });
+
+  it('locates a session in a folder that is not a worktree in its project', async () => {
+    const { backend, workspace } = setup();
+    backend.pastSessions = [
+      { id: 's-api', cwd: '/code/julka/packages/api', title: null, updatedAt: null }
+    ];
+    await workspace.addProject('/code/julka');
+    await settled();
+
+    await workspace.openPast('/code/julka', 's-api');
+
+    expect(workspace.location).toEqual({
+      project: 'julka',
+      worktree: null,
+      branch: null,
+      path: '/code/julka/packages/api'
+    });
+  });
+
+  it('locates nothing when no project is in view', () => {
+    expect(setup().workspace.location).toBeNull();
+  });
+
   it('starts no session in a folder that is not a worktree of the project', async () => {
     const { backend, workspace } = setup();
     backend.worktrees = [{ path: '/code/julka/worktrees/56064', branch: null, main: false }];

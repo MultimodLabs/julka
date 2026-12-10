@@ -5,22 +5,20 @@
   import { Button } from '#lib/components/ui/button/index.js';
   import SessionView from '#lib/components/session/SessionView.svelte';
   import type { Session } from '#lib/sessions/session.svelte.js';
-  import type { Project, SessionId } from '#lib/bindings.js';
+  import type { Project } from '#lib/bindings.js';
 
   let {
     project,
     displayPath,
     session,
     launching,
-    onStart,
-    onRestart
+    onStart
   }: {
     project: Project;
     displayPath: string;
     session: Session | null;
     launching: boolean;
     onStart: () => Promise<void>;
-    onRestart: (session: SessionId) => void;
   } = $props();
 
   let starting = $state(false);
@@ -40,18 +38,7 @@
 </script>
 
 {#if session}
-  <SessionView
-    {session}
-    name={project.name}
-    {displayPath}
-    onRestart={() => onRestart(session.id)}
-    {starting}
-  />
-  {#if failure}
-    <Alert.Root variant="destructive" class="mx-3 mb-2 w-auto">
-      <Alert.Description>{failure}</Alert.Description>
-    </Alert.Root>
-  {/if}
+  <SessionView {session} />
 {:else}
   <Empty.Root>
     <Empty.Header>
