@@ -58,7 +58,7 @@
             class="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
           />
           <Sidebar.Input
-            class="h-7 pl-7 text-xs md:text-xs"
+            class="h-7 pl-7 text-sm md:text-sm"
             type="search"
             aria-label="Search sessions"
             placeholder="Search sessions"
@@ -90,7 +90,7 @@
                   {/if}
                   <Sidebar.MenuButton
                     size="sm"
-                    class="pl-7 group-focus-within/project:pr-14 group-hover/project:pr-14 group-has-data-[sidebar=menu-action]/menu-item:pr-2"
+                    class="pl-7 text-sm group-focus-within/project:pr-14 group-hover/project:pr-14 group-has-data-[sidebar=menu-action]/menu-item:pr-2"
                     isActive={project.path === current && projectSelected}
                     title={project.path}
                     onclick={() => onSelect(project.path)}
@@ -153,7 +153,7 @@
       <Sidebar.Footer>
         <Sidebar.Menu>
           <Sidebar.MenuItem>
-            <Sidebar.MenuButton size="sm" onclick={onAdd}>
+            <Sidebar.MenuButton size="sm" class="text-sm" onclick={onAdd}>
               <Plus />
               <span>Add a project</span>
             </Sidebar.MenuButton>

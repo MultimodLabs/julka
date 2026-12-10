@@ -59,7 +59,7 @@
       {@const session = row.session}
       <div class="group/session relative">
         <Sidebar.MenuSubButton
-          size="sm"
+          size="md"
           class="w-full group-focus-within/session:pr-7 group-hover/session:pr-7"
           isActive={session.id === selectedSession}
         >
@@ -84,7 +84,7 @@
         </Button>
       </div>
     {:else if row.kind === 'starting'}
-      <Sidebar.MenuSubButton size="sm" aria-disabled="true" class="w-full text-muted-foreground">
+      <Sidebar.MenuSubButton size="md" aria-disabled="true" class="w-full text-muted-foreground">
         {#snippet child({ props })}
           <span {...props}>
             <SessionIcon status="starting" />
@@ -95,7 +95,7 @@
     {:else}
       {@const earlier = row.past}
       <Sidebar.MenuSubButton
-        size="sm"
+        size="md"
         isActive={earlier.id === selectedPast}
         class="w-full text-muted-foreground"
       >
@@ -134,7 +134,7 @@
       <Sidebar.MenuSubItem>
         <div class="group/worktree relative">
           <Sidebar.MenuSubButton
-            size="sm"
+            size="md"
             class={[
               'w-full',
               group.head !== null && 'group-focus-within/worktree:pr-7 group-hover/worktree:pr-7',
