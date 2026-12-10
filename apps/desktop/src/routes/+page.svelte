@@ -6,7 +6,7 @@
   import type { SessionId } from '#lib/bindings.js';
   import { useFolders, useWorkspace } from '#lib/context.js';
   import * as Resizable from '#lib/components/ui/resizable/index.js';
-  import { matching } from '#lib/workspace/search.js';
+  import { matching, showsSessions } from '#lib/workspace/search.js';
 
   const workspace = useWorkspace();
   const folders = useFolders();
@@ -14,6 +14,10 @@
   let failure = $state<string | null>(null);
   let query = $state('');
   const searching = $derived(query.trim() !== '');
+
+  function visibleGroups(path: string) {
+    return matching(workspace.groupsOf(path, searching), query);
+  }
 
   $effect(() => {
     if (searching) {
@@ -64,6 +68,12 @@
       folded={(path: string) => !searching && workspace.isFolded(path)}
       onSelect={(path: string) =>
         searching ? workspace.select(path) : workspace.clickProject(path)}
+      expandable={(path: string) =>
+        showsSessions(visibleGroups(path), {
+          inView: path === workspace.current?.path,
+          searching,
+          pending: !workspace.hasLoadedPast(path) || workspace.pastFailureOf(path) !== null
+        })}
       onToggle={(path: string) => !searching && workspace.toggleProject(path)}
       onNewSession={(path: string) => {
         workspace.select(path);
@@ -74,7 +84,7 @@
     >
       {#snippet sessions(path: string)}
         <ProjectSessions
-          groups={matching(workspace.groupsOf(path, searching), query)}
+          groups={visibleGroups(path)}
           {searching}
           loadsPast={path === workspace.current?.path}
           pastLoaded={workspace.hasLoadedPast(path)}

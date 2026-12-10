@@ -154,7 +154,7 @@
     border-radius: 4px;
   }
 
-  button {
+  button:not([data-slot]) {
     padding: 4px 10px;
     color: inherit;
     background: #2d2d2d;

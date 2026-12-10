@@ -7,6 +7,7 @@
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+  import * as Sidebar from '#lib/components/ui/sidebar/index.js';
   import type { Snippet } from 'svelte';
   import type { Project } from '#lib/bindings.js';
 
@@ -16,6 +17,7 @@
     current,
     projectSelected,
     folded,
+    expandable,
     sessions,
     onSelect,
     onToggle,
@@ -28,6 +30,7 @@
     current: string | null;
     projectSelected: boolean;
     folded: (path: string) => boolean;
+    expandable: (path: string) => boolean;
     sessions: Snippet<[string]>;
     onSelect: (path: string) => void;
     onToggle: (path: string) => void;
@@ -36,86 +39,117 @@
     onRemove: (path: string) => void;
   } = $props();
 
+  const rowAction =
+    'absolute top-1 z-10 flex size-5 items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&>svg]:size-3.5';
+  const hiddenUntilHover =
+    'opacity-0 group-hover/project:opacity-100 group-focus-within/project:opacity-100';
+
   let removing = $state<Project | null>(null);
   let confirming = $state(false);
 </script>
 
-<nav class="flex h-full flex-col gap-1 p-2 text-[13px]">
-  <label class="mx-1 mb-1 flex items-center gap-1.5 rounded border border-border px-2 py-1 text-xs">
-    <Search class="size-3 shrink-0 text-muted-foreground" />
-    <input
-      class="min-w-0 flex-1 border-0 bg-transparent p-0 outline-none"
-      type="search"
-      aria-label="Search sessions"
-      placeholder="Search sessions"
-      bind:value={query}
-    />
-  </label>
-  <h2 class="mx-2 mt-1 mb-0.5 text-[10px] text-muted-foreground uppercase">Projects</h2>
-  <ul class="flex flex-1 flex-col overflow-y-auto">
-    {#each projects as project (project.path)}
-      <li
-        class={[
-          'group flex items-center rounded border-l-2 border-transparent',
-          project.path === current && projectSelected && 'border-l-primary bg-muted'
-        ]}
-      >
-        <button
-          class="border-0 bg-transparent py-0.5 pr-0 pl-1 text-muted-foreground hover:text-foreground"
-          title={folded(project.path)
-            ? `Show the sessions of ${project.name}`
-            : `Hide the sessions of ${project.name}`}
-          aria-expanded={!folded(project.path)}
-          onclick={() => onToggle(project.path)}
-        >
-          <ChevronRight
-            class={['size-3 transition-transform', !folded(project.path) && 'rotate-90']}
+<nav class="h-full" aria-label="Projects">
+  <Sidebar.Provider class="h-full min-h-0">
+    <Sidebar.Root collapsible="none" class="w-full">
+      <Sidebar.Header>
+        <div class="relative">
+          <Search
+            class="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
           />
-        </button>
-        <button
-          class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent py-0.5 pr-2 pl-1 text-left"
-          title={project.path}
-          onclick={() => onSelect(project.path)}
-        >
-          {#if project.path === current && !folded(project.path)}
-            <FolderOpen class="size-3.5 shrink-0 text-muted-foreground" />
-          {:else}
-            <Folder class="size-3.5 shrink-0 text-muted-foreground" />
-          {/if}
-          <span class="truncate">{project.name}</span>
-        </button>
-        <button
-          class="invisible border-0 bg-transparent p-1 text-muted-foreground group-hover:visible group-has-[:focus-visible]:visible"
-          title="Start a new session in {project.name}"
-          onclick={() => onNewSession(project.path)}
-        >
-          <Plus class="size-3.5" />
-        </button>
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger
-            class="invisible border-0 bg-transparent p-1 text-muted-foreground group-hover:visible group-has-[:focus-visible]:visible data-[state=open]:visible"
-            title="More actions for {project.name}"
-          >
-            <Ellipsis class="size-3.5" />
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="start" class="text-xs">
-            <DropdownMenu.Item
-              onSelect={() => {
-                removing = project;
-                confirming = true;
-              }}
-            >
-              Remove from Julka…
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
-      </li>
-      {#if !folded(project.path)}
-        <li>{@render sessions(project.path)}</li>
-      {/if}
-    {/each}
-  </ul>
-  <button class="mt-2" onclick={onAdd}>+ Project</button>
+          <Sidebar.Input
+            class="h-7 pl-7 text-xs md:text-xs"
+            type="search"
+            aria-label="Search sessions"
+            placeholder="Search sessions"
+            bind:value={query}
+          />
+        </div>
+      </Sidebar.Header>
+      <Sidebar.Content>
+        <Sidebar.Group>
+          <Sidebar.GroupLabel>Projects</Sidebar.GroupLabel>
+          <Sidebar.Menu>
+            {#each projects as project (project.path)}
+              {@const open = expandable(project.path) && !folded(project.path)}
+              <Sidebar.MenuItem>
+                <div class="group/project relative">
+                  {#if expandable(project.path)}
+                    <button
+                      class={[rowAction, 'left-1 opacity-100']}
+                      title={open
+                        ? `Hide the sessions of ${project.name}`
+                        : `Show the sessions of ${project.name}`}
+                      aria-expanded={open}
+                      onclick={() => onToggle(project.path)}
+                    >
+                      <ChevronRight class={['transition-transform', open && 'rotate-90']} />
+                    </button>
+                  {/if}
+                  <Sidebar.MenuButton
+                    size="sm"
+                    class="pl-7 group-focus-within/project:pr-14 group-hover/project:pr-14 group-has-data-[sidebar=menu-action]/menu-item:pr-2"
+                    isActive={project.path === current && projectSelected}
+                    title={project.path}
+                    onclick={() => onSelect(project.path)}
+                  >
+                    {#if open}
+                      <FolderOpen />
+                    {:else}
+                      <Folder />
+                    {/if}
+                    <span>{project.name}</span>
+                  </Sidebar.MenuButton>
+                  <button
+                    class={[rowAction, 'right-7', hiddenUntilHover]}
+                    title="Start a new session in {project.name}"
+                    onclick={() => onNewSession(project.path)}
+                  >
+                    <Plus />
+                  </button>
+                  <DropdownMenu.Root>
+                    <DropdownMenu.Trigger
+                      class={[
+                        rowAction,
+                        'right-1',
+                        hiddenUntilHover,
+                        'data-[state=open]:opacity-100'
+                      ]}
+                      title="More actions for {project.name}"
+                    >
+                      <Ellipsis />
+                    </DropdownMenu.Trigger>
+                    <DropdownMenu.Content side="right" align="start" class="text-xs">
+                      <DropdownMenu.Item
+                        onSelect={() => {
+                          removing = project;
+                          confirming = true;
+                        }}
+                      >
+                        Remove from Julka…
+                      </DropdownMenu.Item>
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Root>
+                </div>
+                {#if open}
+                  {@render sessions(project.path)}
+                {/if}
+              </Sidebar.MenuItem>
+            {/each}
+          </Sidebar.Menu>
+        </Sidebar.Group>
+      </Sidebar.Content>
+      <Sidebar.Footer>
+        <Sidebar.Menu>
+          <Sidebar.MenuItem>
+            <Sidebar.MenuButton size="sm" onclick={onAdd}>
+              <Plus />
+              <span>Add a project</span>
+            </Sidebar.MenuButton>
+          </Sidebar.MenuItem>
+        </Sidebar.Menu>
+      </Sidebar.Footer>
+    </Sidebar.Root>
+  </Sidebar.Provider>
 </nav>
 
 <AlertDialog.Root bind:open={confirming}>

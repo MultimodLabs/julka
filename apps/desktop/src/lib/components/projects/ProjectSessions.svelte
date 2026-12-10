@@ -7,6 +7,7 @@
   import Plus from '@lucide/svelte/icons/plus';
   import X from '@lucide/svelte/icons/x';
   import SessionIcon from '#lib/components/SessionIcon.svelte';
+  import * as Sidebar from '#lib/components/ui/sidebar/index.js';
   import type { SessionId } from '#lib/bindings.js';
   import type { SessionGroup, SessionRow } from '#lib/workspace/workspace.svelte.js';
 
@@ -40,8 +41,8 @@
     onNewSessionIn: (folder: string) => void;
   } = $props();
 
-  const rowStyle = 'group flex items-center rounded border-l-2 border-transparent';
-  const selectedRow = 'border-l-primary bg-muted';
+  const hoverAction =
+    'absolute top-1 right-1 flex size-5 items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground opacity-0 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:opacity-100 [&>svg]:size-3.5';
   const folding = new Folding();
   const context = $derived({ searching, selectedSession, selectedPast });
 
@@ -52,56 +53,73 @@
 </script>
 
 {#snippet sessionRow(row: SessionRow)}
-  {#if row.kind === 'open'}
-    {@const session = row.session}
-    <li class={[rowStyle, session.id === selectedSession && selectedRow]}>
-      <button
-        class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-2 py-0.5 text-left"
-        title={session.title}
-        onclick={() => onOpen(session.id)}
+  <Sidebar.MenuSubItem>
+    {#if row.kind === 'open'}
+      {@const session = row.session}
+      <div class="group/session relative">
+        <Sidebar.MenuSubButton
+          size="sm"
+          class="w-full group-focus-within/session:pr-7 group-hover/session:pr-7"
+          isActive={session.id === selectedSession}
+        >
+          {#snippet child({ props })}
+            <button {...props} title={session.title} onclick={() => onOpen(session.id)}>
+              <SessionIcon status={session.status} />
+              <span>{session.title}</span>
+            </button>
+          {/snippet}
+        </Sidebar.MenuSubButton>
+        <button
+          class={[
+            hoverAction,
+            'group-focus-within/session:opacity-100 group-hover/session:opacity-100'
+          ]}
+          title="Close this session"
+          onclick={() => onClose(session.id)}
+        >
+          <X />
+        </button>
+      </div>
+    {:else if row.kind === 'starting'}
+      <Sidebar.MenuSubButton size="sm" aria-disabled="true" class="w-full text-muted-foreground">
+        {#snippet child({ props })}
+          <span {...props}>
+            <SessionIcon status="starting" />
+            <span>{rowTitle(row)}</span>
+          </span>
+        {/snippet}
+      </Sidebar.MenuSubButton>
+    {:else}
+      {@const earlier = row.past}
+      <Sidebar.MenuSubButton
+        size="sm"
+        isActive={earlier.id === selectedPast}
+        class="w-full text-muted-foreground"
       >
-        <SessionIcon status={session.status} />
-        <span class="truncate">{session.title}</span>
-      </button>
-      <button
-        class="invisible border-0 bg-transparent p-1 text-muted-foreground group-hover:visible group-has-[:focus-visible]:visible"
-        title="Close this session"
-        onclick={() => onClose(session.id)}
-      >
-        <X class="size-3" />
-      </button>
-    </li>
-  {:else if row.kind === 'starting'}
-    <li class={[rowStyle, 'text-muted-foreground']}>
-      <span class="flex min-w-0 flex-1 items-center gap-2 px-2 py-0.5">
-        <SessionIcon status="starting" />
-        <span class="truncate">{rowTitle(row)}</span>
-      </span>
-    </li>
-  {:else}
-    {@const earlier = row.past}
-    <li class={[rowStyle, earlier.id === selectedPast && selectedRow]}>
-      <button
-        class="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-2 py-0.5 text-left text-muted-foreground hover:text-foreground"
-        title={earlier.updatedAt === null
-          ? rowTitle(row)
-          : `${rowTitle(row)} · ${new Date(earlier.updatedAt).toLocaleString()}`}
-        onclick={() => onOpenPast(earlier.id)}
-      >
-        <SessionIcon
-          status={resumingPast(earlier.id)
-            ? 'starting'
-            : pastFailed(earlier.id)
-              ? 'failed'
-              : 'past'}
-        />
-        <span class="truncate">{rowTitle(row)}</span>
-      </button>
-    </li>
-  {/if}
+        {#snippet child({ props })}
+          <button
+            {...props}
+            title={earlier.updatedAt === null
+              ? rowTitle(row)
+              : `${rowTitle(row)} · ${new Date(earlier.updatedAt).toLocaleString()}`}
+            onclick={() => onOpenPast(earlier.id)}
+          >
+            <SessionIcon
+              status={resumingPast(earlier.id)
+                ? 'starting'
+                : pastFailed(earlier.id)
+                  ? 'failed'
+                  : 'past'}
+            />
+            <span>{rowTitle(row)}</span>
+          </button>
+        {/snippet}
+      </Sidebar.MenuSubButton>
+    {/if}
+  </Sidebar.MenuSubItem>
 {/snippet}
 
-<ul class="mb-1 ml-3 flex flex-col text-xs">
+<Sidebar.MenuSub class="mr-0 pr-0">
   {#each groups as group (group.folder ?? '')}
     {#if group.folder === null}
       {#each group.rows as row (rowKey(row))}
@@ -110,58 +128,83 @@
     {:else}
       {@const open = folding.isUnfolded(group, context)}
       {@const folder = group.folder}
-      <li class="group flex items-center">
-        <button
-          class="flex min-w-0 flex-1 items-center gap-1.5 border-0 bg-transparent px-2 py-0.5 text-left text-[11px] text-muted-foreground hover:text-foreground"
-          title={group.head === null ? group.folder : `${group.folder} · ${group.head}`}
-          aria-expanded={open}
-          disabled={searching}
-          onclick={() => folding.toggle(group, context)}
-        >
-          <ChevronRight class={['size-3 shrink-0 transition-transform', open && 'rotate-90']} />
-          <GitBranch class="size-3 shrink-0" />
-          <span class="shrink-0 font-medium">{group.name}</span>
-          {#if group.head !== null}
-            <span class="truncate opacity-70">{group.head}</span>
-          {/if}
+      <Sidebar.MenuSubItem>
+        <div class="group/worktree relative">
+          <Sidebar.MenuSubButton
+            size="sm"
+            class={[
+              'w-full',
+              group.head !== null && 'group-focus-within/worktree:pr-7 group-hover/worktree:pr-7',
+              !open && 'pr-7'
+            ]}
+          >
+            {#snippet child({ props })}
+              <button
+                {...props}
+                title={group.head === null ? folder : `${folder} · ${group.head}`}
+                aria-expanded={open}
+                disabled={searching}
+                onclick={() => folding.toggle(group, context)}
+              >
+                <ChevronRight class={['transition-transform', open && 'rotate-90']} />
+                <GitBranch />
+                <span class="shrink-0">{group.name}</span>
+                {#if group.head !== null}
+                  <span class="text-muted-foreground">{group.head}</span>
+                {/if}
+              </button>
+            {/snippet}
+          </Sidebar.MenuSubButton>
           {#if !open}
-            <span class="ml-auto shrink-0 opacity-70">
+            <span
+              class={[
+                'pointer-events-none absolute top-1 right-1 flex h-5 items-center px-1 text-xs text-muted-foreground tabular-nums',
+                group.head !== null &&
+                  'group-focus-within/worktree:opacity-0 group-hover/worktree:opacity-0'
+              ]}
+            >
               {group.rows.filter((row) => row.kind !== 'starting').length}
             </span>
           {/if}
-        </button>
-        {#if group.head !== null}
-          <button
-            class="invisible border-0 bg-transparent p-1 text-muted-foreground group-hover:visible group-has-[:focus-visible]:visible"
-            title="Start a new session in {group.name}"
-            onclick={() => {
-              folding.reveal(group);
-              onNewSessionIn(folder);
-            }}
-          >
-            <Plus class="size-3" />
-          </button>
-        {/if}
-      </li>
-      {#if open}
-        <li>
-          <ul class="ml-3 flex flex-col">
+          {#if group.head !== null}
+            <button
+              class={[
+                hoverAction,
+                'group-focus-within/worktree:opacity-100 group-hover/worktree:opacity-100'
+              ]}
+              title="Start a new session in {group.name}"
+              onclick={() => {
+                folding.reveal(group);
+                onNewSessionIn(folder);
+              }}
+            >
+              <Plus />
+            </button>
+          {/if}
+        </div>
+        {#if open}
+          <Sidebar.MenuSub class="mr-0 ml-2.5 pr-0 pl-1.5">
             {#each group.rows as row (rowKey(row))}
               {@render sessionRow(row)}
             {/each}
-          </ul>
-        </li>
-      {/if}
+          </Sidebar.MenuSub>
+        {/if}
+      </Sidebar.MenuSubItem>
     {/if}
   {/each}
   {#if loadsPast}
     {#if pastFailure}
-      <li class="px-2 py-1 text-red-400" title={pastFailure}>Past sessions unavailable</li>
+      <Sidebar.MenuSubItem
+        class="flex h-7 items-center px-2 text-xs text-red-400"
+        title={pastFailure}
+      >
+        Past sessions unavailable
+      </Sidebar.MenuSubItem>
     {:else if !pastLoaded}
-      <li class="flex items-center gap-2 px-2 py-1 text-muted-foreground">
+      <Sidebar.MenuSubItem class="flex h-7 items-center gap-2 px-2 text-xs text-muted-foreground">
         <LoaderCircle class="size-3.5 shrink-0 animate-spin" />
         Looking for past sessions…
-      </li>
+      </Sidebar.MenuSubItem>
     {/if}
   {/if}
-</ul>
+</Sidebar.MenuSub>
