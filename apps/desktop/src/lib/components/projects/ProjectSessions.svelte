@@ -4,6 +4,7 @@
   import { Folding } from '#lib/workspace/folding.svelte.js';
   import { rowTitle } from '#lib/workspace/search.js';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+  import Plus from '@lucide/svelte/icons/plus';
   import X from '@lucide/svelte/icons/x';
   import SessionIcon from '#lib/components/SessionIcon.svelte';
   import type { SessionId } from '#lib/bindings.js';
@@ -21,7 +22,8 @@
     pastFailed,
     onOpen,
     onClose,
-    onOpenPast
+    onOpenPast,
+    onNewSessionIn
   }: {
     groups: SessionGroup[];
     searching: boolean;
@@ -35,6 +37,7 @@
     onOpen: (session: SessionId) => void;
     onClose: (session: SessionId) => void;
     onOpenPast: (session: string) => void;
+    onNewSessionIn: (folder: string) => void;
   } = $props();
 
   const rowStyle = 'group flex items-center rounded border-l-2 border-transparent';
@@ -94,9 +97,10 @@
       {/each}
     {:else}
       {@const open = folding.isUnfolded(group, context)}
-      <li>
+      {@const folder = group.folder}
+      <li class="group flex items-center">
         <button
-          class="flex w-full min-w-0 items-center gap-1.5 border-0 bg-transparent px-2 py-0.5 text-left text-[11px] text-muted-foreground hover:text-foreground"
+          class="flex min-w-0 flex-1 items-center gap-1.5 border-0 bg-transparent px-2 py-0.5 text-left text-[11px] text-muted-foreground hover:text-foreground"
           title={group.head === null ? group.folder : `${group.folder} · ${group.head}`}
           aria-expanded={open}
           disabled={searching}
@@ -112,6 +116,15 @@
             <span class="ml-auto shrink-0 opacity-70">{group.rows.length}</span>
           {/if}
         </button>
+        {#if group.head !== null}
+          <button
+            class="invisible border-0 bg-transparent p-1 text-muted-foreground group-hover:visible group-has-[:focus-visible]:visible"
+            title="Start a new session in {group.name}"
+            onclick={() => onNewSessionIn(folder)}
+          >
+            <Plus class="size-3" />
+          </button>
+        {/if}
       </li>
       {#if open}
         <li>
