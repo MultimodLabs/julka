@@ -10,6 +10,9 @@
   import { useFolders, useWorkspace } from '#lib/context.js';
   import * as Resizable from '#lib/components/ui/resizable/index.js';
   import { matching, showsSessions } from '#lib/workspace/search.js';
+  import { currentPlatform, togglesSidebar } from '#lib/layout/shortcuts.js';
+  import MainHeader from '#lib/components/MainHeader.svelte';
+  import SessionControls from '#lib/components/session/SessionControls.svelte';
 
   const workspace = useWorkspace();
   const folders = useFolders();
@@ -17,6 +20,34 @@
   let failure = $state<string | null>(null);
   let query = $state('');
   const searching = $derived(query.trim() !== '');
+  const platform = currentPlatform();
+
+  let sidebar = $state<ReturnType<typeof Resizable.Pane>>();
+  let sidebarHidden = $state(false);
+  let restarting = $state(false);
+
+  async function restart(session: SessionId) {
+    restarting = true;
+    await attempt(async () => {
+      await workspace.restart(session);
+    });
+    restarting = false;
+  }
+
+  function toggleSidebar() {
+    if (sidebar?.isCollapsed()) {
+      sidebar.expand();
+    } else {
+      sidebar?.collapse();
+    }
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (togglesSidebar(event, platform)) {
+      event.preventDefault();
+      toggleSidebar();
+    }
+  }
 
   function visibleGroups(path: string) {
     return matching(workspace.groupsOf(path, searching), query);
@@ -61,8 +92,19 @@
   }
 </script>
 
+<svelte:window onkeydown={onKeydown} />
+
 <Resizable.PaneGroup direction="horizontal" autoSaveId="julka-sidebar">
-  <Resizable.Pane defaultSize={20} minSize={12} maxSize={45}>
+  <Resizable.Pane
+    bind:this={sidebar}
+    defaultSize={20}
+    minSize={12}
+    maxSize={45}
+    collapsible
+    collapsedSize={0}
+    onCollapse={() => (sidebarHidden = true)}
+    onExpand={() => (sidebarHidden = false)}
+  >
     <ProjectList
       bind:query
       projects={workspace.projects}
@@ -110,6 +152,23 @@
   <Resizable.Handle />
   <Resizable.Pane defaultSize={80}>
     <main class="flex h-full min-w-0 flex-col">
+      <MainHeader location={workspace.location} {sidebarHidden} onToggleSidebar={toggleSidebar}>
+        {#snippet actions()}
+          {#if workspace.currentSession}
+            {@const session = workspace.currentSession}
+            <SessionControls
+              status={session.status}
+              running={session.conversation.outcome === 'running'}
+              starting={restarting || workspace.startingInView}
+              model={session.conversation.model}
+              models={session.conversation.models}
+              onChooseModel={(model: string) => session.chooseModel(model)}
+              onStop={() => session.stop()}
+              onRestart={() => restart(session.id)}
+            />
+          {/if}
+        {/snippet}
+      </MainHeader>
       {#if failure}
         <Alert.Root variant="destructive" class="mx-3 mt-2 w-auto">
           <Alert.Description>{failure}</Alert.Description>
@@ -137,10 +196,6 @@
             onStart={async () => {
               await workspace.startClaude();
             }}
-            onRestart={(session: SessionId) =>
-              attempt(async () => {
-                await workspace.restart(session);
-              })}
           />
         {/key}
       {:else}

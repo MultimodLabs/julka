@@ -12,6 +12,13 @@ export type SessionRow =
 
 type Start = { path: string; folder: string; from: string };
 
+export type Location = {
+  project: string;
+  worktree: string | null;
+  branch: string | null;
+  path: string;
+};
+
 export type SessionGroup = {
   folder: string | null;
   name: string;
@@ -57,6 +64,20 @@ export class Workspace {
   get currentPast(): PastSession | null {
     if (this.previewed === null || this.selected === null) return null;
     return this.pastSession(this.selected, this.previewed);
+  }
+
+  get location(): Location | null {
+    const project = this.current;
+    if (project === null) return null;
+    const folder = this.currentSession?.workingDir ?? this.currentPast?.cwd ?? project.path;
+    const { name, head } = this.describe(folder, this.worktrees.get(project.path) ?? []);
+    const inWorktree = !samePath(folder, project.path) && head !== null;
+    return {
+      project: project.name,
+      worktree: inWorktree ? name : null,
+      branch: head,
+      path: folder
+    };
   }
 
   async load(): Promise<void> {
