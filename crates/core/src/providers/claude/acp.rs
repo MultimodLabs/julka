@@ -1,10 +1,13 @@
+use std::sync::Arc;
+
 use agent_client_protocol::v1::schema::Meta;
 use serde_json::json;
 
 use crate::acp::SessionSetup;
 use crate::agent::AgentLaunch;
 use crate::process::CommandSpec;
-use crate::providers::{AgentProfile, Transcript};
+use crate::providers::AgentProfile;
+use crate::providers::claude::ClaudeDialect;
 
 const ADAPTER: &str = "@agentclientprotocol/claude-agent-acp@0.116.0";
 const ASK_BEFORE_ACTING: &str = "default";
@@ -32,7 +35,7 @@ impl AgentProfile for ClaudeAcp {
             mode: Some(ASK_BEFORE_ACTING.into()),
             model: launch.model.clone(),
             meta: without_remote_control(),
-            transcript: Transcript::Claude,
+            dialect: Arc::new(ClaudeDialect),
         }
     }
 }
@@ -90,20 +93,31 @@ mod tests {
             ..launch()
         };
 
+        let setup = ClaudeAcp.session_setup(&launch);
+
+        assert_eq!(setup.cwd, PathBuf::from("/repo"));
+        assert_eq!(setup.resume.as_deref(), Some("earlier"));
+        assert_eq!(setup.mode.as_deref(), Some("default"));
+        assert_eq!(setup.model.as_deref(), Some("haiku"));
         assert_eq!(
-            ClaudeAcp.session_setup(&launch),
-            SessionSetup {
-                cwd: "/repo".into(),
-                resume: Some("earlier".into()),
-                mode: Some("default".into()),
-                model: Some("haiku".into()),
-                transcript: Transcript::Claude,
-                meta: json!({
-                    "claudeCode": {"options": {"settings": {"remoteControlAtStartup": false}}}
-                })
+            setup.meta,
+            json!({"claudeCode": {"options": {"settings": {"remoteControlAtStartup": false}}}})
                 .as_object()
-                .cloned(),
-            }
+                .cloned()
+        );
+        assert!(
+            setup
+                .dialect
+                .read_prompt("[Request interrupted by user]")
+                .interrupted
+        );
+        let rate_limit =
+            json!({"_claude/rateLimit": {"rateLimitType": "five_hour", "resetsAt": 1796853000}});
+        assert!(
+            setup
+                .dialect
+                .read_usage(rate_limit.as_object().unwrap())
+                .is_some()
         );
     }
 }

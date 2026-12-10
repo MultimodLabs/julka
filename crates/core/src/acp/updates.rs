@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use agent_client_protocol::v1::schema::{
     ContentBlock, ContentChunk, SessionUpdate, StopReason, ToolCall, ToolCallContent,
@@ -6,15 +7,12 @@ use agent_client_protocol::v1::schema::{
 };
 use serde_json::Value;
 
+use crate::acp::{Dialect, PlainDialect};
 use crate::agent::{AgentEvent, FailureReason, PromptOutcome};
-use crate::providers::Transcript;
-use crate::providers::claude::quota;
 
-const CLAUDE_RATE_LIMIT: &str = "_claude/rateLimit";
-
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct UpdateTranslator {
-    transcript: Transcript,
+    dialect: Arc<dyn Dialect>,
     open_tool_calls: HashMap<String, OpenToolCall>,
     finished_tool_calls: HashSet<String>,
     session_cost_usd: Option<f64>,
@@ -34,11 +32,20 @@ impl OpenToolCall {
     }
 }
 
+impl Default for UpdateTranslator {
+    fn default() -> Self {
+        Self::reading(Arc::new(PlainDialect))
+    }
+}
+
 impl UpdateTranslator {
-    pub fn reading(transcript: Transcript) -> Self {
+    pub fn reading(dialect: Arc<dyn Dialect>) -> Self {
         Self {
-            transcript,
-            ..Self::default()
+            dialect,
+            open_tool_calls: HashMap::new(),
+            finished_tool_calls: HashSet::new(),
+            session_cost_usd: None,
+            billed_cost_usd: 0.0,
         }
     }
 
@@ -49,7 +56,7 @@ impl UpdateTranslator {
                 .into_iter()
                 .collect(),
             SessionUpdate::UserMessageChunk(chunk) => text_of(chunk)
-                .map(|text| AgentEvent::from(self.transcript.read(&text)))
+                .map(|text| AgentEvent::from(self.dialect.read_prompt(&text)))
                 .into_iter()
                 .collect(),
             SessionUpdate::ToolCall(call) => self.started(call),
@@ -102,7 +109,7 @@ impl UpdateTranslator {
         }
         usage
             .meta
-            .and_then(|meta| quota(meta.get(CLAUDE_RATE_LIMIT)?))
+            .and_then(|meta| self.dialect.read_usage(&meta))
             .into_iter()
             .collect()
     }
@@ -270,8 +277,8 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::agent::FailureReason;
     use crate::agent::UserPrompt;
-    use crate::agent::{FailureReason, QuotaPeriod, QuotaStatus, QuotaWindow};
 
     fn update(wire: Value) -> SessionUpdate {
         serde_json::from_value(wire).unwrap()
@@ -317,18 +324,48 @@ mod tests {
         );
     }
 
-    #[test]
-    fn what_the_user_said_is_read_with_the_transcript_of_the_agent() {
-        let mut translator = UpdateTranslator::reading(Transcript::Claude);
-        let update = serde_json::from_value(json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "[Request interrupted by user]ok"}})).unwrap();
+    #[derive(Debug)]
+    struct Marking;
 
+    impl Dialect for Marking {
+        fn read_prompt(&self, raw: &str) -> UserPrompt {
+            UserPrompt {
+                interrupted: true,
+                ..UserPrompt::plain(raw)
+            }
+        }
+
+        fn read_usage(&self, _meta: &serde_json::Map<String, Value>) -> Option<AgentEvent> {
+            Some(AgentEvent::Quota { windows: vec![] })
+        }
+    }
+
+    fn translated_by_marking(update: Value) -> Vec<AgentEvent> {
+        UpdateTranslator::reading(Arc::new(Marking))
+            .translate(serde_json::from_value(update).unwrap())
+    }
+
+    #[test]
+    fn what_the_user_said_is_read_by_the_dialect_of_the_agent() {
         assert_eq!(
-            translator.translate(update),
+            translated_by_marking(
+                json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "ok"}})
+            ),
             vec![AgentEvent::UserText {
                 text: "ok".into(),
                 interrupted: true,
                 pastes: Vec::new()
             }]
+        );
+    }
+
+    #[test]
+    fn usage_metadata_is_read_by_the_dialect_of_the_agent() {
+        assert_eq!(
+            translated_by_marking(
+                json!({"sessionUpdate": "usage_update", "used": 1, "size": 10, "_meta": {"anything": 1}})
+            ),
+            vec![AgentEvent::Quota { windows: vec![] }]
         );
     }
 
@@ -849,24 +886,6 @@ mod tests {
     }
 
     #[test]
-    fn claude_rate_limits_give_the_quota() {
-        let usage = json!({"sessionUpdate": "usage_update", "used": 1, "size": 10, "_meta": {"_claude/rateLimit":
-            {"unifiedWindows": {"five_hour": {"utilization": 0.27, "resetsAt": 1796853000, "status": "allowed"}}}}});
-
-        assert_eq!(
-            translated(vec![usage]),
-            vec![AgentEvent::Quota {
-                windows: vec![QuotaWindow {
-                    period: QuotaPeriod::FiveHours,
-                    used_fraction: Some(0.27),
-                    resets_at_epoch_seconds: 1796853000,
-                    status: QuotaStatus::Allowed,
-                }]
-            }]
-        );
-    }
-
-    #[test]
     fn updates_that_julka_does_not_show_are_ignored() {
         assert_eq!(
             translated(vec![
@@ -926,9 +945,8 @@ mod tests {
             })
             .collect();
 
-        assert!(matches!(events[0], AgentEvent::Quota { .. }));
         assert_eq!(
-            events[1..5],
+            events[0..4],
             [
                 AgentEvent::ToolCall {
                     id: tool_id.into(),
@@ -960,6 +978,6 @@ mod tests {
                 cost_usd: Some(0.00648041),
             })
         );
-        assert_eq!(events.len(), 14);
+        assert_eq!(events.len(), 13);
     }
 }

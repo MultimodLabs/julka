@@ -103,10 +103,10 @@ mod tests {
     use tokio::time::timeout;
 
     use super::*;
+    use crate::acp::PlainDialect;
     use crate::acp::fake::{FakeAgent, FakeLauncher, HandleLog, Seen, Step, options};
     use crate::agent::UserPrompt;
     use crate::agent::{AgentEvent, AgentState, FailureReason, PromptOutcome, SessionChange};
-    use crate::providers::Transcript;
 
     const WAIT: Duration = Duration::from_secs(2);
 
@@ -132,7 +132,7 @@ mod tests {
             mode: None,
             model: None,
             meta: None,
-            transcript: Transcript::Plain,
+            dialect: Arc::new(PlainDialect),
         }
     }
 
@@ -261,6 +261,49 @@ mod tests {
             .map(|text| agent_says(AgentEvent::from(UserPrompt::plain(text))))
             .collect();
         assert_eq!(published[2..], history);
+    }
+
+    #[derive(Debug)]
+    struct Marking;
+
+    impl crate::acp::Dialect for Marking {
+        fn read_prompt(&self, raw: &str) -> UserPrompt {
+            UserPrompt {
+                interrupted: true,
+                ..UserPrompt::plain(raw)
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_history_is_read_with_the_dialect_of_the_session() {
+        let mut bench = Bench::new();
+        bench.launcher.prepare(FakeAgent::remembering(vec![
+            json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "ok"}}),
+        ]));
+        let resumed = SessionSetup {
+            resume: Some("s-old".into()),
+            dialect: Arc::new(Marking),
+            ..setup()
+        };
+
+        bench
+            .supervisor
+            .start(SESSION, &command(), resumed)
+            .await
+            .unwrap();
+
+        let published: Vec<SessionChange> = std::iter::from_fn(|| bench.updates.try_recv().ok())
+            .map(|update| update.change)
+            .collect();
+        assert_eq!(
+            published[2..],
+            [agent_says(AgentEvent::UserText {
+                text: "ok".into(),
+                interrupted: true,
+                pastes: Vec::new()
+            })]
+        );
     }
 
     #[tokio::test]

@@ -1,3 +1,4 @@
+mod dialect;
 #[cfg(test)]
 mod fake;
 mod handshake;
@@ -8,6 +9,7 @@ mod session;
 mod supervisor;
 mod updates;
 
+pub use dialect::{Dialect, PlainDialect};
 pub(crate) use handshake::chosen_model;
 pub use handshake::{OpenError, OpenedSession, SessionSetup, open};
 pub use launcher::AgentLauncher;
