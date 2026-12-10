@@ -8,6 +8,9 @@ edition = "2024"
 [lib]
 name = "julka_lib"
 
+[features]
+mcp-bridge = ["dep:tauri-plugin-mcp-bridge"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -21,4 +24,5 @@ specta-typescript = "0.0.15"
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 tokio = { version = "1", features = ["sync"] }
 julka-core = { path = "../../../crates/core", features = ["bindings"] }
+tauri-plugin-mcp-bridge = { version = "0.13.3", optional = true }
 

@@ -1,6 +1,8 @@
 mod bindings;
 mod commands;
 mod events;
+#[cfg(feature = "mcp-bridge")]
+mod inspection;
 
 use julka_core::acp::Supervisor;
 use julka_core::process::SystemProcessRunner;
@@ -17,10 +19,13 @@ pub fn run() {
     if let Err(error) = builder.export(bindings::typescript(), bindings::BINDINGS_PATH) {
         eprintln!("TypeScript bindings were not exported: {error}");
     }
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(builder.invoke_handler())
+    let app = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    #[cfg(feature = "mcp-bridge")]
+    let app = inspection::with_bridge(app);
+    app.invoke_handler(builder.invoke_handler())
         .setup(move |app| {
+            #[cfg(feature = "mcp-bridge")]
+            inspection::allow_bridge(app)?;
             builder.mount_events(app);
             let (supervisor, updates) = Supervisor::new(SystemProcessRunner::default());
             app.manage::<commands::AppSupervisor>(supervisor);
