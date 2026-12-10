@@ -47,4 +47,22 @@ describe('worktree folding', () => {
 
     expect(folding.isUnfolded(worktree, inView)).toBe(false);
   });
+
+  it('unfolds a worktree folded by hand when a session starts in it', () => {
+    const folding = new Folding();
+    folding.toggle(worktree, nothingSelected);
+    folding.toggle(worktree, nothingSelected);
+
+    folding.reveal(worktree);
+
+    expect(folding.isUnfolded(worktree, { ...nothingSelected, selectedSession: 7 })).toBe(true);
+    expect(folding.isUnfolded(worktree, nothingSelected)).toBe(false);
+  });
+
+  it('remembers the folding of a worktree whatever the spelling of its path', () => {
+    const folding = new Folding();
+    folding.toggle(worktree, nothingSelected);
+
+    expect(folding.isUnfolded({ ...worktree, folder: '/shop/wt/' }, nothingSelected)).toBe(true);
+  });
 });
