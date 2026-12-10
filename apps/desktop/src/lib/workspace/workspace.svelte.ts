@@ -5,7 +5,12 @@ import type { SessionRegistry } from '#lib/sessions/registry.svelte.js';
 import type { Session } from '#lib/sessions/session.svelte.js';
 import { folderName, samePath, shortenPath } from './paths.js';
 
-export type SessionRow = { kind: 'open'; session: Session } | { kind: 'past'; past: PastSession };
+export type SessionRow =
+  | { kind: 'open'; session: Session }
+  | { kind: 'past'; past: PastSession }
+  | { kind: 'starting'; start: number; folder: string };
+
+type Start = { path: string; folder: string; from: string };
 
 export type SessionGroup = {
   folder: string | null;
@@ -31,6 +36,8 @@ export class Workspace {
   private readonly onlyLookedAt = new SvelteSet<SessionId>();
   private readonly pastRequests = new SvelteMap<string, number>();
   private readonly folded = new SvelteSet<string>();
+  private readonly starts = new SvelteMap<number, Start>();
+  private nextStart = 0;
   readonly current = $derived(
     this.projects.find((project) => project.path === this.selected) ?? null
   );
@@ -189,6 +196,7 @@ export class Workspace {
       return [{ kind: 'open', session }];
     });
     return [
+      ...this.startingRows(path),
       ...fresh.reverse().map((session): SessionRow => ({ kind: 'open', session })),
       ...listed
     ];
@@ -199,7 +207,7 @@ export class Workspace {
     const project: SessionGroup = { folder: null, ...this.describe(path, known), rows: [] };
     const groups = [project];
     for (const row of this.visibleRows(path, searching)) {
-      const folder = row.kind === 'open' ? row.session.workingDir : row.past.cwd;
+      const folder = folderOf(row);
       const group = samePath(folder, path)
         ? project
         : groups.find(
@@ -221,13 +229,25 @@ export class Workspace {
 
   private visibleRows(path: string, searching: boolean): SessionRow[] {
     const showsPast = (searching || path === this.selected) && !this.pastFailures.has(path);
-    return this.rowsOf(path).filter((row) => row.kind === 'open' || showsPast);
+    return this.rowsOf(path).filter((row) => row.kind !== 'past' || showsPast);
   }
 
   private describe(folder: string, known: Worktree[]): { name: string; head: string | null } {
     const worktree = known.find((candidate) => samePath(candidate.path, folder));
     const head = worktree === undefined ? null : (worktree.branch ?? 'detached');
     return { name: folderName(folder), head };
+  }
+
+  get startingInView(): boolean {
+    const view = this.selection();
+    return [...this.starts.values()].some((start) => start.from === view);
+  }
+
+  private startingRows(path: string): SessionRow[] {
+    return [...this.starts]
+      .filter(([, start]) => start.path === path)
+      .reverse()
+      .map(([start, { folder }]) => ({ kind: 'starting', start, folder }));
   }
 
   hasLoadedPast(path: string): boolean {
@@ -331,7 +351,13 @@ export class Workspace {
     folder = past?.cwd ?? path
   ): Promise<Session> {
     const startedFrom = this.selection();
-    const session = await this.registry.start(folder, past);
+    const start = past === null ? this.markStarting(path, folder, startedFrom) : null;
+    let session: Session;
+    try {
+      session = await this.registry.start(folder, past);
+    } finally {
+      if (start !== null) this.starts.delete(start);
+    }
     if (this.removing.has(path) || !this.projects.some((known) => known.path === path)) {
       await stopIfRunning(session);
       this.registry.forget(session.id);
@@ -345,6 +371,12 @@ export class Workspace {
       this.openSession(session.id);
     }
     return session;
+  }
+
+  private markStarting(path: string, folder: string, from: string): number {
+    const start = ++this.nextStart;
+    this.starts.set(start, { path, folder, from });
+    return start;
   }
 
   private leave(next: SessionId | null): void {
@@ -383,6 +415,11 @@ export class Workspace {
     const known = this.past.get(path)?.find((past) => past.id === resume);
     return known ?? { id: resume, cwd: path, title: null, updatedAt: null };
   }
+}
+
+function folderOf(row: SessionRow): string {
+  if (row.kind === 'open') return row.session.workingDir;
+  return row.kind === 'past' ? row.past.cwd : row.folder;
 }
 
 function inKnownOrder(known: PastSession[], listed: PastSession[]): PastSession[] {

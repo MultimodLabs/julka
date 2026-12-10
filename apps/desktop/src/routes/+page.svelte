@@ -118,6 +118,7 @@
             project={workspace.current}
             displayPath={workspace.displayPath(workspace.current.path)}
             session={workspace.currentSession}
+            launching={workspace.startingInView}
             onStart={async () => {
               await workspace.startClaude();
             }}

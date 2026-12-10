@@ -59,6 +59,15 @@ describe('worktree folding', () => {
     expect(folding.isUnfolded(worktree, nothingSelected)).toBe(false);
   });
 
+  it('unfolds a worktree where a session is starting', () => {
+    const starting: SessionGroup = {
+      ...worktree,
+      rows: [{ kind: 'starting', start: 1, folder: '/shop/wt' }]
+    };
+
+    expect(new Folding().isUnfolded(starting, nothingSelected)).toBe(true);
+  });
+
   it('remembers the folding of a worktree whatever the spelling of its path', () => {
     const folding = new Folding();
     folding.toggle(worktree, nothingSelected);
