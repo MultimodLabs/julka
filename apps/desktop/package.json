@@ -17,9 +17,13 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@shikijs/langs": "^4.6.1",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
-    "runed": "^0.37.1"
+    "dompurify": "^3.5.1",
+    "runed": "^0.37.1",
+    "shiki": "^4.6.1",
+    "svelte-toolbelt": "^0.10.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

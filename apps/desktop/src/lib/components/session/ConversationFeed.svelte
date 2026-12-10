@@ -3,23 +3,28 @@
   import type { Entry } from '#lib/sessions/conversation.js';
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import { VList, type VListHandle } from 'virtua/svelte';
-  import { Response } from '#lib/components/ai-elements/response/index.js';
-  import PermissionCard from './PermissionCard.svelte';
-  import PromptMessage from './PromptMessage.svelte';
-  import ToolCall from './ToolCall.svelte';
+  import FeedEntry from './FeedEntry.svelte';
+  import WorkGroup from './WorkGroup.svelte';
+  import { feedItems, type FeedItem } from '#lib/sessions/feed.js';
+  import type { Unfolded } from '#lib/sessions/unfolded.svelte.js';
 
   let {
     entries,
+    live,
+    unfolded,
     onAllow,
     onDeny
   }: {
     entries: readonly Entry[];
+    live: boolean;
+    unfolded: Unfolded;
     onAllow: (requestId: string) => void;
     onDeny: (requestId: string) => void;
   } = $props();
 
   const NEAR_BOTTOM = 48;
 
+  const items = $derived(feedItems(entries, live));
   let list = $state<VListHandle>();
   let atBottom = $state(true);
 
@@ -30,8 +35,8 @@
   }
 
   function toLatest() {
-    if (entries.length > 0) {
-      list?.scrollToIndex(entries.length - 1, { align: 'end' });
+    if (items.length > 0) {
+      list?.scrollToIndex(items.length - 1, { align: 'end' });
     }
     atBottom = true;
   }
@@ -45,44 +50,18 @@
 
 <section class="relative flex min-h-0 flex-1 flex-col">
   <VList
-    data={[...entries]}
-    getKey={(entry: Entry) => entry.id}
+    data={items}
+    getKey={(item: FeedItem) => (item.kind === 'work' ? item.id : item.entry.id)}
     bind:this={list}
     onscroll={followScroll}
     class="flex-1"
   >
-    {#snippet children(entry: Entry)}
+    {#snippet children(item: FeedItem)}
       <div class="px-3 py-1">
-        {#if entry.kind === 'prompt'}
-          <PromptMessage text={entry.text} interrupted={entry.interrupted} pastes={entry.pastes} />
-        {:else if entry.kind === 'text'}
-          <Response content={entry.text} class="text-sm" />
-        {:else if entry.kind === 'tool'}
-          <ToolCall
-            name={entry.name}
-            input={entry.input}
-            result={entry.result}
-            permission={entry.permission}
-            {onAllow}
-            {onDeny}
-          />
-        {:else if entry.kind === 'permission'}
-          <PermissionCard
-            toolName={entry.toolName}
-            input={entry.input}
-            status={entry.permission.status}
-            onAllow={() => onAllow(entry.permission.requestId)}
-            onDeny={() => onDeny(entry.permission.requestId)}
-          />
+        {#if item.kind === 'work'}
+          <WorkGroup id={item.id} entries={item.entries} {unfolded} {onAllow} {onDeny} />
         {:else}
-          <p
-            class={[
-              'text-xs',
-              entry.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'
-            ]}
-          >
-            {entry.text}
-          </p>
+          <FeedEntry entry={item.entry} {unfolded} {onAllow} {onDeny} />
         {/if}
       </div>
     {/snippet}
