@@ -1,14 +1,17 @@
 <script lang="ts">
-  import ChevronRight from '@lucide/svelte/icons/chevron-right';
-  import CircleCheck from '@lucide/svelte/icons/circle-check';
+  import ChevronUp from '@lucide/svelte/icons/chevron-up';
   import CircleX from '@lucide/svelte/icons/circle-x';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+  import Wrench from '@lucide/svelte/icons/wrench';
   import * as Collapsible from '#lib/components/ui/collapsible/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import type { Permission, ToolResult } from '#lib/sessions/conversation.js';
-  import { toolSummary } from '#lib/sessions/tools.js';
+  import * as Code from '#lib/components/ai-elements/code/index.js';
+  import { toolInputCode, toolOutputText, toolSummary } from '#lib/sessions/tools.js';
 
   let {
+    open,
+    onToggle,
     name,
     input,
     result,
@@ -16,6 +19,8 @@
     onAllow,
     onDeny
   }: {
+    open: boolean;
+    onToggle: (open: boolean) => void;
     name: string;
     input: unknown;
     result: ToolResult | null;
@@ -25,51 +30,55 @@
   } = $props();
 
   const asking = $derived(permission?.status === 'pending' ? permission : null);
-  let open = $derived(asking !== null);
 
   const summary = $derived(toolSummary(input));
+  const detail = $derived(toolInputCode(input));
 </script>
 
-<Collapsible.Root
-  bind:open
-  class={['group rounded text-xs', asking && 'border border-amber-400/60 bg-amber-400/5 py-1 pr-1']}
->
+<Collapsible.Root {open} onOpenChange={onToggle} class="text-sm">
   <Collapsible.Trigger
-    class="flex w-full items-center gap-2 rounded border-0 bg-transparent px-1 py-0.5 text-left hover:bg-muted/50"
+    class={[
+      'flex w-full min-w-0 items-center gap-2 text-left hover:text-foreground',
+      result?.isError ? 'text-destructive' : 'text-muted-foreground'
+    ]}
   >
-    {#if result?.isError}
-      <CircleX class="size-3.5 shrink-0 text-red-400" />
-    {:else if result}
-      <CircleCheck class="size-3.5 shrink-0 text-green-500" />
+    {#if result === null}
+      <LoaderCircle class="size-3.5 shrink-0 animate-spin" />
+    {:else if result.isError}
+      <CircleX class="size-3.5 shrink-0" />
     {:else}
-      <LoaderCircle class="size-3.5 shrink-0 animate-spin text-amber-400" />
+      <Wrench class="size-3.5 shrink-0" />
     {/if}
-    <span class="shrink-0 font-medium">{name}</span>
-    <span class="truncate font-mono text-muted-foreground">{summary}</span>
-    <ChevronRight
-      class="ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90"
-    />
+    <span class="shrink-0">{name}</span>
+    <span class="truncate font-mono text-xs">{summary}</span>
   </Collapsible.Trigger>
   {#if asking}
-    <div class="mt-1 flex items-center gap-2 pl-6">
+    <div class="mt-1 flex items-center gap-2 pl-5.5">
       <span class="text-amber-400">Allow {name} to run?</span>
       <Button size="xs" onclick={() => onAllow(asking.requestId)}>Allow</Button>
       <Button size="xs" variant="outline" onclick={() => onDeny(asking.requestId)}>Deny</Button>
     </div>
   {/if}
-  <Collapsible.Content class="mt-1 space-y-1 pl-5">
-    <pre
-      class="overflow-x-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap">{JSON.stringify(
-        input,
-        null,
-        2
-      )}</pre>
+  <Collapsible.Content class="mt-1.5 ml-1.5 flex flex-col gap-1.5 border-l pl-4">
+    <span class="font-mono text-xs text-muted-foreground">Input:</span>
+    <Code.Root
+      code={detail.code}
+      lang={detail.lang}
+      hideLines
+      class="text-xs [&_pre]:pr-10 [&_pre]:break-all [&_pre]:whitespace-pre-wrap"
+    >
+      <Code.CopyButton />
+    </Code.Root>
     {#if result}
+      <span class="font-mono text-xs text-muted-foreground">Output:</span>
       <pre
         class={[
-          'overflow-x-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap',
+          'max-h-80 overflow-auto font-mono text-xs break-all whitespace-pre-wrap',
           result.isError ? 'text-destructive' : 'text-muted-foreground'
-        ]}>{result.output}</pre>
+        ]}>{toolOutputText(result.output)}</pre>
     {/if}
+    <Button variant="outline" size="xs" class="w-full" title="Fold" onclick={() => onToggle(false)}>
+      <ChevronUp />
+    </Button>
   </Collapsible.Content>
 </Collapsible.Root>

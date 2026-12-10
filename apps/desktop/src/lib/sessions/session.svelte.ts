@@ -9,6 +9,7 @@ import {
   withoutEntry
 } from './conversation.js';
 import { statusOf } from './status.js';
+import { Unfolded } from './unfolded.svelte.js';
 
 const DENIAL_MESSAGE = 'Denied from Julka';
 
@@ -16,6 +17,7 @@ export class Session {
   conversation = $state.raw(emptyConversation);
   failure = $state<string | null>(null);
   draft = $state('');
+  readonly unfolded = new Unfolded();
   sending = $state(false);
   private acted = $state(false);
   readonly status = $derived(statusOf(this.conversation));

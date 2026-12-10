@@ -19,6 +19,8 @@
   {/if}
   <ConversationFeed
     entries={session.conversation.entries}
+    live={working}
+    unfolded={session.unfolded}
     onAllow={(requestId: string) => session.allow(requestId)}
     onDeny={(requestId: string) => session.deny(requestId)}
   />
