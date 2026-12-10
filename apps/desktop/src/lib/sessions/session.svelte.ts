@@ -8,7 +8,6 @@ import {
   withRetry,
   withoutEntry
 } from './conversation.js';
-import { readPrompt } from './prompt.js';
 import { statusOf } from './status.js';
 
 const DENIAL_MESSAGE = 'Denied from Julka';
@@ -51,8 +50,7 @@ export class Session {
 
   private firstPrompt(): string | null {
     const prompt = this.conversation.entries.find((entry) => entry.kind === 'prompt');
-    if (prompt?.kind !== 'prompt') return null;
-    return readPrompt(prompt.text).text || null;
+    return prompt?.kind === 'prompt' && prompt.text !== '' ? prompt.text : null;
   }
 
   apply(change: SessionChange): void {

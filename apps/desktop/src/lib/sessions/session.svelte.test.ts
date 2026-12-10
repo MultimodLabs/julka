@@ -25,17 +25,19 @@ describe('session', () => {
     expect(session.title).toBe('Fix the checkout');
   });
 
-  it('is titled by what was typed in its first prompt, without markers or pastes', () => {
+  it('is titled by what was typed in its first prompt, not by what was pasted', () => {
     const { session } = setup();
     session.apply({
       type: 'agent',
       event: {
         type: 'user_text',
-        text: '[Request interrupted by user]regarde\n<pasted_content id="a">\nlog\n</pasted_content id="a">'
+        text: '',
+        interrupted: false,
+        pastes: [{ content: 'log', lines: 1 }]
       }
     });
 
-    expect(session.title).toBe('regarde');
+    expect(session.title).toBe('New session');
   });
 
   it('keeps the title of the session it resumes', () => {

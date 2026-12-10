@@ -2,6 +2,7 @@ import type {
   AgentEvent,
   AgentState,
   ModelChoice,
+  Paste,
   PromptOutcome,
   SessionChange,
   SessionOrder
@@ -12,7 +13,7 @@ export type PermissionStatus = 'pending' | 'allowed' | 'denied' | 'cancelled';
 export type Permission = { requestId: string; status: PermissionStatus };
 
 type EntryContent =
-  | { kind: 'prompt'; text: string }
+  | { kind: 'prompt'; text: string; interrupted: boolean; pastes: readonly Paste[] }
   | { kind: 'text'; text: string }
   | {
       kind: 'tool';
@@ -54,7 +55,10 @@ export const emptyConversation: Conversation = {
 };
 
 export function withPrompt(conversation: Conversation, text: string): Conversation {
-  return { ...append(conversation, { kind: 'prompt', text }), joining: null };
+  return {
+    ...append(conversation, { kind: 'prompt', text, interrupted: false, pastes: [] }),
+    joining: null
+  };
 }
 
 export function withAnswer(
@@ -112,7 +116,7 @@ function applyEvent(conversation: Conversation, event: AgentEvent): Conversation
     case 'assistant_text':
       return withChunk(conversation, 'text', event.text);
     case 'user_text':
-      return withChunk(conversation, 'prompt', event.text);
+      return withSaid(conversation, event);
     case 'tool_call':
       return withToolCall(conversation, event.id, (known) => ({
         kind: 'tool',
@@ -226,17 +230,35 @@ function withPermissionRequest(
   });
 }
 
-function withChunk(
-  conversation: Conversation,
-  kind: 'text' | 'prompt',
-  text: string
-): Conversation {
+function withChunk(conversation: Conversation, kind: 'text', text: string): Conversation {
   const last = conversation.entries.at(-1);
   if (last?.kind !== kind || conversation.joining !== kind) {
     return { ...append(conversation, { kind, text }), joining: kind };
   }
-  const joined = { ...last, text: last.text + text };
-  return { ...conversation, entries: [...conversation.entries.slice(0, -1), joined] };
+  return withLast(conversation, { ...last, text: last.text + text });
+}
+
+function withSaid(
+  conversation: Conversation,
+  { text, interrupted, pastes }: { text: string; interrupted: boolean; pastes: Paste[] }
+): Conversation {
+  const last = conversation.entries.at(-1);
+  if (last?.kind !== 'prompt' || conversation.joining !== 'prompt') {
+    return {
+      ...append(conversation, { kind: 'prompt', text, interrupted, pastes }),
+      joining: 'prompt'
+    };
+  }
+  return withLast(conversation, {
+    ...last,
+    text: last.text + text,
+    interrupted: last.interrupted || interrupted,
+    pastes: [...last.pastes, ...pastes]
+  });
+}
+
+function withLast(conversation: Conversation, entry: Entry): Conversation {
+  return { ...conversation, entries: [...conversation.entries.slice(0, -1), entry] };
 }
 
 function withToolCall(

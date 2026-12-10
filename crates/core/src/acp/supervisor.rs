@@ -104,7 +104,9 @@ mod tests {
 
     use super::*;
     use crate::acp::fake::{FakeAgent, FakeLauncher, HandleLog, Seen, Step, options};
+    use crate::agent::UserPrompt;
     use crate::agent::{AgentEvent, AgentState, FailureReason, PromptOutcome, SessionChange};
+    use crate::providers::Transcript;
 
     const WAIT: Duration = Duration::from_secs(2);
 
@@ -130,6 +132,7 @@ mod tests {
             mode: None,
             model: None,
             meta: None,
+            transcript: Transcript::Plain,
         }
     }
 
@@ -255,7 +258,7 @@ mod tests {
             .collect();
         let history: Vec<SessionChange> = said
             .into_iter()
-            .map(|text| agent_says(AgentEvent::UserText { text }))
+            .map(|text| agent_says(AgentEvent::from(UserPrompt::plain(text))))
             .collect();
         assert_eq!(published[2..], history);
     }
