@@ -120,7 +120,10 @@
           <button
             class="invisible border-0 bg-transparent p-1 text-muted-foreground group-hover:visible group-has-[:focus-visible]:visible"
             title="Start a new session in {group.name}"
-            onclick={() => onNewSessionIn(folder)}
+            onclick={() => {
+              folding.reveal(group);
+              onNewSessionIn(folder);
+            }}
           >
             <Plus class="size-3" />
           </button>

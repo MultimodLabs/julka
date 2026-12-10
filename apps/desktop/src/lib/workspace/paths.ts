@@ -9,7 +9,7 @@ export function shortenPath(path: string, home: string | null): string {
   return trimmedPath.startsWith(trimmedHome) && /^[\\/]/.test(rest) ? `~${rest}` : path;
 }
 
-function normalized(path: string): string {
+export function normalized(path: string): string {
   const slashed = path.replace(/\\/g, '/').replace(/\/+$/, '');
   return /^[a-zA-Z]:/.test(slashed) ? slashed[0].toUpperCase() + slashed.slice(1) : slashed;
 }
