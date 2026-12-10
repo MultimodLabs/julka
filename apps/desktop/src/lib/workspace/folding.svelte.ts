@@ -1,7 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity';
 import type { SessionId } from '#lib/bindings.js';
 import { normalized } from './paths.js';
-import type { SessionGroup } from './workspace.svelte.js';
+import type { SessionGroup } from './sidebar.js';
 
 export type FoldingContext = {
   searching: boolean;

@@ -1,14 +1,18 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { ProjectStore } from '#lib/backend/backend.js';
-import type { PastSession, Project, SessionId, Worktree } from '#lib/bindings.js';
+import type { PastSession, Project, SessionId } from '#lib/bindings.js';
 import type { SessionRegistry } from '#lib/sessions/registry.svelte.js';
 import type { Session } from '#lib/sessions/session.svelte.js';
-import { folderName, samePath, shortenPath } from './paths.js';
-
-export type SessionRow =
-  | { kind: 'open'; session: Session }
-  | { kind: 'past'; past: PastSession }
-  | { kind: 'starting'; start: number; folder: string };
+import { PastSessions } from './past-sessions.svelte.js';
+import {
+  folderLabel,
+  sessionGroups,
+  sessionRows,
+  type SessionGroup,
+  type SessionRow,
+  type StartingRow
+} from './sidebar.js';
+import { samePath, shortenPath } from './paths.js';
 
 type Start = { path: string; folder: string; from: string };
 
@@ -19,13 +23,6 @@ export type Location = {
   path: string;
 };
 
-export type SessionGroup = {
-  folder: string | null;
-  name: string;
-  head: string | null;
-  rows: SessionRow[];
-};
-
 export class Workspace {
   projects = $state<Project[]>([]);
   home = $state<string | null>(null);
@@ -33,16 +30,12 @@ export class Workspace {
   private selectedSession = $state<SessionId | null>(null);
   private previewed = $state<string | null>(null);
   private readonly open = new SvelteMap<string, SessionId[]>();
-  private readonly past = new SvelteMap<string, PastSession[]>();
-  private readonly worktrees = new SvelteMap<string, Worktree[]>();
-  private readonly pastFailures = new SvelteMap<string, string>();
   private readonly resuming = new SvelteMap<string, Promise<Session>>();
   private readonly removing = new SvelteSet<string>();
   private readonly closing = new SvelteSet<SessionId>();
   private readonly launching = new SvelteSet<SessionId>();
   private readonly resumeFailures = new SvelteMap<string, string>();
   private readonly onlyLookedAt = new SvelteSet<SessionId>();
-  private readonly pastRequests = new SvelteMap<string, number>();
   private readonly folded = new SvelteSet<string>();
   private readonly starts = new SvelteMap<number, Start>();
   private nextStart = 0;
@@ -50,10 +43,16 @@ export class Workspace {
     this.projects.find((project) => project.path === this.selected) ?? null
   );
 
+  private readonly history: PastSessions;
+
   constructor(
     private readonly registry: SessionRegistry,
     private readonly store: ProjectStore
-  ) {}
+  ) {
+    this.history = new PastSessions(registry, (path) =>
+      this.projects.some((project) => project.path === path)
+    );
+  }
 
   get currentSession(): Session | null {
     return this.selectedSession === null
@@ -70,7 +69,7 @@ export class Workspace {
     const project = this.current;
     if (project === null) return null;
     const folder = this.currentSession?.workingDir ?? this.currentPast?.cwd ?? project.path;
-    const { name, head } = this.describe(folder, this.worktrees.get(project.path) ?? []);
+    const { name, head } = folderLabel(folder, this.history.worktreesOf(project.path));
     const inWorktree = !samePath(folder, project.path) && head !== null;
     return {
       project: project.name,
@@ -130,10 +129,7 @@ export class Workspace {
     await this.store.remove(path);
     this.projects = this.projects.filter((project) => project.path !== path);
     this.open.delete(path);
-    this.past.delete(path);
-    this.worktrees.delete(path);
-    this.pastFailures.delete(path);
-    this.pastRequests.delete(path);
+    this.history.forget(path);
     if (this.selected === path) {
       this.selected = null;
       this.selectedSession = null;
@@ -218,62 +214,26 @@ export class Workspace {
   }
 
   pastSessionsOf(path: string): PastSession[] | null {
-    return this.past.get(path) ?? null;
+    return this.history.of(path);
   }
 
   rowsOf(path: string): SessionRow[] {
-    const opened = this.sessionsOf(path);
-    const past = this.past.get(path) ?? [];
-    const fresh = opened.filter((session) => !past.some((earlier) => session.runs(earlier.id)));
-    const placed: SessionId[] = [];
-    const listed = past.flatMap((earlier): SessionRow[] => {
-      const session = opened.find((running) => running.runs(earlier.id));
-      if (session === undefined) return [{ kind: 'past', past: earlier }];
-      if (placed.includes(session.id)) return [];
-      placed.push(session.id);
-      return [{ kind: 'open', session }];
-    });
-    return [
-      ...this.startingRows(path),
-      ...fresh.reverse().map((session): SessionRow => ({ kind: 'open', session })),
-      ...listed
-    ];
+    return sessionRows(this.startingRows(path), this.sessionsOf(path), this.history.of(path) ?? []);
   }
 
   groupsOf(path: string, searching = false): SessionGroup[] {
-    const known = this.worktrees.get(path) ?? [];
-    const project: SessionGroup = { folder: null, ...this.describe(path, known), rows: [] };
-    const groups = [project];
-    for (const row of this.visibleRows(path, searching)) {
-      const folder = folderOf(row);
-      const group = samePath(folder, path)
-        ? project
-        : groups.find(
-            (candidate) => candidate.folder !== null && samePath(candidate.folder, folder)
-          );
-      if (group) {
-        group.rows.push(row);
-      } else {
-        groups.push({ folder, ...this.describe(folder, known), rows: [row] });
-      }
-    }
-    return groups;
+    return sessionGroups(path, this.visibleRows(path, searching), this.history.worktreesOf(path));
   }
 
   async loadPastForSearch(): Promise<void> {
-    const unloaded = this.projects.filter((project) => !this.pastRequests.has(project.path));
+    const unloaded = this.projects.filter((project) => !this.history.wasAsked(project.path));
     await Promise.all(unloaded.map((project) => this.refreshPast(project.path)));
   }
 
   private visibleRows(path: string, searching: boolean): SessionRow[] {
-    const showsPast = (searching || path === this.selected) && !this.pastFailures.has(path);
+    const showsPast =
+      (searching || path === this.selected) && this.history.failureOf(path) === null;
     return this.rowsOf(path).filter((row) => row.kind !== 'past' || showsPast);
-  }
-
-  private describe(folder: string, known: Worktree[]): { name: string; head: string | null } {
-    const worktree = known.find((candidate) => samePath(candidate.path, folder));
-    const head = worktree === undefined ? null : (worktree.branch ?? 'detached');
-    return { name: folderName(folder), head };
   }
 
   get startingInView(): boolean {
@@ -281,7 +241,7 @@ export class Workspace {
     return [...this.starts.values()].some((start) => start.from === view);
   }
 
-  private startingRows(path: string): SessionRow[] {
+  private startingRows(path: string): StartingRow[] {
     return [...this.starts]
       .filter(([, start]) => start.path === path)
       .reverse()
@@ -289,31 +249,15 @@ export class Workspace {
   }
 
   hasLoadedPast(path: string): boolean {
-    return this.past.has(path);
+    return this.history.hasLoaded(path);
   }
 
   pastFailureOf(path: string): string | null {
-    return this.pastFailures.get(path) ?? null;
+    return this.history.failureOf(path);
   }
 
-  async refreshPast(path: string): Promise<void> {
-    const request = (this.pastRequests.get(path) ?? 0) + 1;
-    this.pastRequests.set(path, request);
-    const answer = await this.registry.listPast(path).then(
-      (history) => history,
-      (error: unknown) => ({ failure: error instanceof Error ? error.message : String(error) })
-    );
-    const stale =
-      this.pastRequests.get(path) !== request ||
-      !this.projects.some((project) => project.path === path);
-    if (stale) return;
-    if ('sessions' in answer) {
-      this.past.set(path, inKnownOrder(this.past.get(path) ?? [], answer.sessions));
-      this.worktrees.set(path, answer.worktrees);
-      this.pastFailures.delete(path);
-    } else {
-      this.pastFailures.set(path, answer.failure);
-    }
+  refreshPast(path: string): Promise<void> {
+    return this.history.refresh(path);
   }
 
   async startClaude(resume: string | null = null): Promise<Session> {
@@ -327,7 +271,7 @@ export class Workspace {
   }
 
   async startClaudeIn(path: string, folder: string): Promise<Session> {
-    const known = this.worktrees.get(path) ?? [];
+    const known = this.history.worktreesOf(path);
     if (!known.some((worktree) => samePath(worktree.path, folder))) {
       throw new Error('This worktree no longer exists');
     }
@@ -463,20 +407,9 @@ export class Workspace {
   }
 
   private pastSession(path: string, resume: string): PastSession {
-    const known = this.past.get(path)?.find((past) => past.id === resume);
+    const known = this.history.find(path, resume);
     return known ?? { id: resume, cwd: path, title: null, updatedAt: null };
   }
-}
-
-function folderOf(row: SessionRow): string {
-  if (row.kind === 'open') return row.session.workingDir;
-  return row.kind === 'past' ? row.past.cwd : row.folder;
-}
-
-function inKnownOrder(known: PastSession[], listed: PastSession[]): PastSession[] {
-  const unknown = listed.filter((past) => !known.some((seen) => seen.id === past.id));
-  const kept = known.flatMap((seen) => listed.find((past) => past.id === seen.id) ?? []);
-  return [...unknown, ...kept];
 }
 
 async function stopIfRunning(session: Session): Promise<void> {

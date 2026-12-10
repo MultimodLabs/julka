@@ -1,4 +1,4 @@
-import type { SessionGroup, SessionRow } from './workspace.svelte.js';
+import type { SessionGroup, SessionRow } from './sidebar.js';
 
 export function rowTitle(row: SessionRow): string {
   if (row.kind === 'starting') return 'Starting Claude…';

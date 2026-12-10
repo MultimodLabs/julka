@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FakeBackend } from '#lib/backend/fake-backend.js';
 import { Session } from '#lib/sessions/session.svelte.js';
 import { matching, showsSessions } from './search.js';
-import type { SessionGroup } from './workspace.svelte.js';
+import type { SessionGroup } from './sidebar.js';
 
 function past(id: string, title: string | null) {
   return { kind: 'past' as const, past: { id, cwd: '/shop', title, updatedAt: null } };
