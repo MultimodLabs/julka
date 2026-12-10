@@ -44,6 +44,11 @@
   const selectedRow = 'border-l-primary bg-muted';
   const folding = new Folding();
   const context = $derived({ searching, selectedSession, selectedPast });
+
+  function rowKey(row: SessionRow): string {
+    if (row.kind === 'starting') return `starting-${row.start}`;
+    return row.kind === 'open' ? `open-${row.session.id}` : `past-${row.past.id}`;
+  }
 </script>
 
 {#snippet sessionRow(row: SessionRow)}
@@ -65,6 +70,13 @@
       >
         <X class="size-3" />
       </button>
+    </li>
+  {:else if row.kind === 'starting'}
+    <li class={[rowStyle, 'text-muted-foreground']}>
+      <span class="flex min-w-0 flex-1 items-center gap-2 px-2 py-0.5">
+        <SessionIcon status="starting" />
+        <span class="truncate">{rowTitle(row)}</span>
+      </span>
     </li>
   {:else}
     {@const earlier = row.past}
@@ -92,7 +104,7 @@
 <ul class="mb-1 ml-3 flex flex-col text-xs">
   {#each groups as group (group.folder ?? '')}
     {#if group.folder === null}
-      {#each group.rows as row (row.kind === 'open' ? `open-${row.session.id}` : `past-${row.past.id}`)}
+      {#each group.rows as row (rowKey(row))}
         {@render sessionRow(row)}
       {/each}
     {:else}
@@ -113,7 +125,9 @@
             <span class="truncate opacity-70">{group.head}</span>
           {/if}
           {#if !open}
-            <span class="ml-auto shrink-0 opacity-70">{group.rows.length}</span>
+            <span class="ml-auto shrink-0 opacity-70">
+              {group.rows.filter((row) => row.kind !== 'starting').length}
+            </span>
           {/if}
         </button>
         {#if group.head !== null}
@@ -132,7 +146,7 @@
       {#if open}
         <li>
           <ul class="ml-3 flex flex-col">
-            {#each group.rows as row (row.kind === 'open' ? `open-${row.session.id}` : `past-${row.past.id}`)}
+            {#each group.rows as row (rowKey(row))}
               {@render sessionRow(row)}
             {/each}
           </ul>

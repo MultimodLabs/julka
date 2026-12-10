@@ -23,6 +23,13 @@ const worktree: SessionGroup = {
 };
 
 describe('session search', () => {
+  it('keeps starting sessions whatever is searched', () => {
+    const starting = { kind: 'starting' as const, start: 1, folder: '/shop' };
+    const launching = { ...project, rows: [starting, ...project.rows] };
+
+    expect(matching([launching], 'bump')[0].rows).toEqual([starting, project.rows[1]]);
+  });
+
   it('keeps everything when nothing is searched', () => {
     expect(matching([project, worktree], '  ')).toEqual([project, worktree]);
   });

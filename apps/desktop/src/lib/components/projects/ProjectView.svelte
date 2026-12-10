@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SessionIcon from '#lib/components/SessionIcon.svelte';
   import SessionView from '#lib/components/session/SessionView.svelte';
   import type { Session } from '#lib/sessions/session.svelte.js';
   import type { Project, SessionId } from '#lib/bindings.js';
@@ -7,12 +8,14 @@
     project,
     displayPath,
     session,
+    launching,
     onStart,
     onRestart
   }: {
     project: Project;
     displayPath: string;
     session: Session | null;
+    launching: boolean;
     onStart: () => Promise<void>;
     onRestart: (session: SessionId) => void;
   } = $props();
@@ -47,8 +50,12 @@
 {:else}
   <div class="empty">
     <p>{project.name}</p>
-    <button onclick={start} disabled={starting}>Start Claude</button>
-    {#if failure}
+    {#if launching || starting}
+      <p class="starting"><SessionIcon status="starting" /> Starting Claude…</p>
+    {:else}
+      <button onclick={start}>Start Claude</button>
+    {/if}
+    {#if failure && !launching}
       <p class="failure">{failure}</p>
     {/if}
   </div>
@@ -67,5 +74,11 @@
 
   .failure {
     color: #ff7b72;
+  }
+
+  .starting {
+    display: flex;
+    gap: 8px;
+    align-items: center;
   }
 </style>

@@ -692,7 +692,13 @@ describe('workspace', () => {
   function rowsOf(workspace: Workspace): string[] {
     return workspace
       .rowsOf('/code/julka')
-      .map((row) => (row.kind === 'open' ? `open ${row.session.title}` : `past ${row.past.id}`));
+      .map((row) =>
+        row.kind === 'open'
+          ? `open ${row.session.title}`
+          : row.kind === 'past'
+            ? `past ${row.past.id}`
+            : 'starting'
+      );
   }
 
   async function withPast(...titles: string[]) {
@@ -748,6 +754,59 @@ describe('workspace', () => {
       null,
       worktree.path
     ]);
+  });
+
+  it('shows a starting row in the worktree while Claude starts there', async () => {
+    const { backend, workspace } = setup();
+    const worktree = { path: '/code/julka/worktrees/56064', branch: 'fix/checkout', main: false };
+    backend.worktrees = [worktree];
+    await workspace.addProject('/code/julka');
+    await settled();
+
+    const starting = workspace.startClaudeIn('/code/julka', worktree.path);
+
+    const groups = workspace.groupsOf('/code/julka');
+    expect(groups.map((group) => group.folder)).toEqual([null, worktree.path]);
+    expect(groups[1].rows.map((row) => row.kind)).toEqual(['starting']);
+    expect(workspace.startingInView).toBe(true);
+    await starting;
+    expect(workspace.groupsOf('/code/julka')[1].rows.map((row) => row.kind)).toEqual(['open']);
+    expect(workspace.startingInView).toBe(false);
+  });
+
+  it('shows a starting row above the sessions of the project while Claude starts', async () => {
+    const { workspace } = await withPast('Fix the build');
+
+    const starting = workspace.startClaude();
+
+    expect(rowsOf(workspace)).toEqual(['starting', 'past s-1']);
+    await starting;
+    expect(rowsOf(workspace)).toEqual(['open New session', 'past s-1']);
+  });
+
+  it('drops the starting row when Claude fails to start', async () => {
+    const { backend, workspace } = setup();
+    await workspace.addProject('/code/julka');
+    backend.failure = 'claude not found';
+
+    await expect(workspace.startClaude()).rejects.toThrow('claude not found');
+
+    expect(workspace.rowsOf('/code/julka')).toEqual([]);
+    expect(workspace.startingInView).toBe(false);
+  });
+
+  it('is no longer starting in view once the user went elsewhere', async () => {
+    const { workspace } = setup();
+    await workspace.addProject('/code/julka');
+    await workspace.addProject('/code/shop');
+    workspace.select('/code/julka');
+
+    const starting = workspace.startClaude();
+    workspace.select('/code/shop');
+
+    expect(workspace.startingInView).toBe(false);
+    expect(workspace.rowsOf('/code/julka').map((row) => row.kind)).toEqual(['starting']);
+    await starting;
   });
 
   it('starts no session in a folder that is not a worktree of the project', async () => {
