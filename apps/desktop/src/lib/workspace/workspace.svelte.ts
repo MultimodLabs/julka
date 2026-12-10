@@ -268,6 +268,15 @@ export class Workspace {
       : this.resume(project.path, this.pastSession(project.path, resume));
   }
 
+  async startClaudeIn(path: string, folder: string): Promise<Session> {
+    const known = this.worktrees.get(path) ?? [];
+    if (!known.some((worktree) => samePath(worktree.path, folder))) {
+      throw new Error('This worktree no longer exists');
+    }
+    this.select(path);
+    return this.launch(path, null, folder);
+  }
+
   async restart(id: SessionId): Promise<Session> {
     const ended = this.registry.sessions.get(id);
     const path = this.projectOf(id);
@@ -316,9 +325,13 @@ export class Workspace {
     }
   }
 
-  private async launch(path: string, past: PastSession | null): Promise<Session> {
+  private async launch(
+    path: string,
+    past: PastSession | null,
+    folder = past?.cwd ?? path
+  ): Promise<Session> {
     const startedFrom = this.selection();
-    const session = await this.registry.start(past?.cwd ?? path, past);
+    const session = await this.registry.start(folder, past);
     if (this.removing.has(path) || !this.projects.some((known) => known.path === path)) {
       await stopIfRunning(session);
       this.registry.forget(session.id);

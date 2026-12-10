@@ -733,6 +733,35 @@ describe('workspace', () => {
     expect(workspace.sessionsOf('/code/julka')).toHaveLength(1);
   });
 
+  it('starts a new session in a worktree of the project', async () => {
+    const { backend, workspace } = setup();
+    const worktree = { path: '/code/julka/worktrees/56064', branch: 'fix/checkout', main: false };
+    backend.worktrees = [worktree];
+    await workspace.addProject('/code/julka');
+    await settled();
+
+    const session = await workspace.startClaudeIn('/code/julka', worktree.path);
+
+    expect(backend.started).toEqual([{ session: 1, workingDir: worktree.path, resume: null }]);
+    expect(workspace.currentSession).toBe(session);
+    expect(workspace.groupsOf('/code/julka').map((group) => group.folder)).toEqual([
+      null,
+      worktree.path
+    ]);
+  });
+
+  it('starts no session in a folder that is not a worktree of the project', async () => {
+    const { backend, workspace } = setup();
+    backend.worktrees = [{ path: '/code/julka/worktrees/56064', branch: null, main: false }];
+    await workspace.addProject('/code/julka');
+    await settled();
+
+    await expect(
+      workspace.startClaudeIn('/code/julka', '/code/julka/worktrees/old')
+    ).rejects.toThrow('This worktree no longer exists');
+    expect(backend.started).toEqual([]);
+  });
+
   it('shows a past session as resuming until its agent answers', async () => {
     const { workspace } = await withPast('Fix the build');
 
