@@ -16,6 +16,7 @@ export class Session {
   conversation = $state.raw(emptyConversation);
   failure = $state<string | null>(null);
   draft = $state('');
+  sending = $state(false);
   private acted = $state(false);
   readonly status = $derived(statusOf(this.conversation));
 
@@ -61,11 +62,14 @@ export class Session {
   async send(): Promise<void> {
     const typed = this.draft;
     const prompt = typed.trim();
-    if (prompt === '') return;
+    if (prompt === '' || this.sending) return;
     this.acted = true;
+    this.sending = true;
     const promptId = this.conversation.nextEntryId;
     this.conversation = withPrompt(this.conversation, prompt);
-    if (!(await this.order({ type: 'send_prompt', text: prompt }))) {
+    const sent = await this.order({ type: 'send_prompt', text: prompt });
+    this.sending = false;
+    if (!sent) {
       this.conversation = withoutEntry(this.conversation, promptId);
       return;
     }

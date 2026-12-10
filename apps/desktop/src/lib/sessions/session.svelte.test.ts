@@ -81,6 +81,21 @@ describe('session', () => {
     expect(session.agentSessionId).toBe('s-new');
   });
 
+  it('sends a prompt only once while it is being sent', async () => {
+    const { backend, session } = setup();
+    session.draft = 'Fix the build';
+
+    const first = session.send();
+    expect(session.sending).toBe(true);
+    await session.send();
+    await first;
+
+    expect(backend.orders).toEqual([
+      { session: 7, order: { type: 'send_prompt', text: 'Fix the build' } }
+    ]);
+    expect(session.sending).toBe(false);
+  });
+
   it('sends a prompt and shows it', async () => {
     const { backend, session } = setup();
     session.draft = '  hello  ';

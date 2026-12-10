@@ -160,9 +160,6 @@
               status={session.status}
               running={session.conversation.outcome === 'running'}
               starting={restarting || workspace.startingInView}
-              model={session.conversation.model}
-              models={session.conversation.models}
-              onChooseModel={(model: string) => session.chooseModel(model)}
               onStop={() => session.stop()}
               onRestart={() => restart(session.id)}
             />
