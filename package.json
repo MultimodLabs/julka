@@ -4,6 +4,7 @@
   "packageManager": "pnpm@12.26.0",
   "scripts": {
     "dev": "pnpm --filter @julka/desktop tauri dev",
+    "dev:inspect": "pnpm --filter @julka/desktop tauri dev --features mcp-bridge",
     "lint": "pnpm --filter @julka/desktop lint",
     "format": "pnpm --filter @julka/desktop format",
     "check": "pnpm --filter @julka/desktop check",

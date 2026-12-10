@@ -6,7 +6,7 @@ pre-commit:
       run: cargo fmt --all -- --check
     rust-clippy:
       glob: "*.{rs,toml}"
-      run: cargo clippy --workspace --all-targets -- -D warnings
+      run: cargo clippy --workspace --all-targets -- -D warnings && cargo clippy -p julka --all-targets --features mcp-bridge -- -D warnings
     front-lint:
       root: "apps/desktop/"
       glob: "*.{js,ts,svelte,json,css,html,md,yaml,yml}"

@@ -47,6 +47,7 @@ jobs:
           tool: cargo-llvm-cov
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy -p julka --all-targets --features mcp-bridge -- -D warnings
       - run: cargo test --workspace --exclude julka-core
       - name: Core coverage (100%)
         run: cargo llvm-cov -p julka-core --fail-under-lines 100

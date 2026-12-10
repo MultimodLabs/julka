@@ -35,6 +35,7 @@ Monorepo (Cargo workspace + pnpm workspace):
 
 - `pnpm install`: install JS deps and git hooks (lefthook).
 - `pnpm dev`: run the app.
+- `pnpm dev:inspect`: run the app with the Tauri MCP bridge (`tauri-plugin-mcp-bridge`, on 127.0.0.1, port 9223 or the next free one) so a coding agent can drive the real app. Release builds refuse this feature.
 - `pnpm lint` / `pnpm format` / `pnpm check` / `pnpm test`: front.
 - `JULKA_UPDATE_BINDINGS=1 cargo test -p julka`: regenerate `apps/desktop/src/lib/bindings.ts` after changing a type the UI sees.
 - `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`: Rust.
