@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FakeBackend } from '#lib/backend/fake-backend.js';
 import { Session } from '#lib/sessions/session.svelte.js';
-import { matching } from './search.js';
+import { matching, showsSessions } from './search.js';
 import type { SessionGroup } from './workspace.svelte.js';
 
 function past(id: string, title: string | null) {
@@ -65,5 +65,15 @@ describe('session search', () => {
     const open: SessionGroup = { ...project, rows: [{ kind: 'open', session }] };
 
     expect(matching([open], 'new session')).toEqual([open]);
+  });
+
+  it('shows the sessions of a project that has some, or of the project in view', () => {
+    const empty = { ...project, rows: [] };
+
+    expect(showsSessions([project], { inView: false, searching: false })).toBe(true);
+    expect(showsSessions([empty], { inView: false, searching: false })).toBe(false);
+    expect(showsSessions([empty], { inView: true, searching: false })).toBe(true);
+    expect(showsSessions([empty], { inView: true, searching: true })).toBe(false);
+    expect(showsSessions([empty], { inView: true, searching: true, pending: true })).toBe(true);
   });
 });

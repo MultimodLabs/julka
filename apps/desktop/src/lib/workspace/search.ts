@@ -15,3 +15,10 @@ export function matching(groups: SessionGroup[], query: string): SessionGroup[] 
     return group.folder === null || rows.length > 0 ? [{ ...group, rows }] : [];
   });
 }
+
+export function showsSessions(
+  groups: SessionGroup[],
+  { inView, searching, pending = false }: { inView: boolean; searching: boolean; pending?: boolean }
+): boolean {
+  return (inView && (!searching || pending)) || groups.some((group) => group.rows.length > 0);
+}
