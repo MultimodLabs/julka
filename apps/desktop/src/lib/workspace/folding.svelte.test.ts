@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FakeBackend } from '#lib/backend/fake-backend.js';
 import { Session } from '#lib/sessions/session.svelte.js';
-import { Folding } from './folding.svelte.js';
+import { Folding, ProjectFolding } from './folding.svelte.js';
 import type { SessionGroup } from './sidebar.js';
 
 const past = { id: 's-1', cwd: '/shop/wt', title: 'Read the ticket', updatedAt: null };
@@ -73,5 +73,20 @@ describe('worktree folding', () => {
     folding.toggle(worktree, nothingSelected);
 
     expect(folding.isUnfolded({ ...worktree, folder: '/shop/wt/' }, nothingSelected)).toBe(true);
+  });
+});
+
+describe('project folding', () => {
+  it('folds and unfolds a project', () => {
+    const folding = new ProjectFolding();
+
+    folding.toggle('/shop');
+    expect(folding.isFolded('/shop')).toBe(true);
+    folding.unfold('/shop');
+
+    expect(folding.isFolded('/shop')).toBe(false);
+    folding.toggle('/shop');
+    folding.toggle('/shop');
+    expect(folding.isFolded('/shop')).toBe(false);
   });
 });

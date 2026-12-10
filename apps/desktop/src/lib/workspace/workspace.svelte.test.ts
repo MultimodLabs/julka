@@ -223,6 +223,16 @@ describe('workspace', () => {
     expect(registry.sessions.size).toBe(1);
   });
 
+  it('shows nothing once the project of the past session in view is removed', async () => {
+    const { workspace } = await withPast('Fix the build');
+    void workspace.openPast('/code/julka', 's-1');
+
+    await workspace.removeProject('/code/julka');
+
+    expect(workspace.currentPast).toBeNull();
+    expect(workspace.current).toBeNull();
+  });
+
   it('keeps the selection when another project is removed', async () => {
     const { workspace } = setup();
     await workspace.addProject('/code/sylius');
