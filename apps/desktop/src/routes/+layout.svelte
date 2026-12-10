@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as Alert from '#lib/components/ui/alert/index.js';
   import { onMount, type Snippet } from 'svelte';
   import { tauriBackend, tauriFolders, tauriProjects } from '#lib/backend/tauri-backend.js';
   import { provideFolders, provideWorkspace } from '#lib/context.js';
@@ -33,14 +34,12 @@
   });
 </script>
 
-{#if startupFailure}
-  <p class="failure">Julka could not start properly: {startupFailure}</p>
-{/if}
-{@render children()}
-
-<style>
-  .failure {
-    padding: 0 12px;
-    color: #ff7b72;
-  }
-</style>
+<div class="flex h-full flex-col">
+  {#if startupFailure}
+    <Alert.Root variant="destructive" class="m-3 w-auto">
+      <Alert.Title>Julka could not start properly</Alert.Title>
+      <Alert.Description>{startupFailure}</Alert.Description>
+    </Alert.Root>
+  {/if}
+  <div class="min-h-0 flex-1">{@render children()}</div>
+</div>

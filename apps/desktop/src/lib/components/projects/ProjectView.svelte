@@ -1,6 +1,8 @@
 <script lang="ts">
+  import * as Alert from '#lib/components/ui/alert/index.js';
+  import * as Empty from '#lib/components/ui/empty/index.js';
+  import { Spinner } from '#lib/components/ui/spinner/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
-  import SessionIcon from '#lib/components/SessionIcon.svelte';
   import SessionView from '#lib/components/session/SessionView.svelte';
   import type { Session } from '#lib/sessions/session.svelte.js';
   import type { Project, SessionId } from '#lib/bindings.js';
@@ -46,40 +48,29 @@
     {starting}
   />
   {#if failure}
-    <p class="failure">{failure}</p>
+    <Alert.Root variant="destructive" class="mx-3 mb-2 w-auto">
+      <Alert.Description>{failure}</Alert.Description>
+    </Alert.Root>
   {/if}
 {:else}
-  <div class="empty">
-    <p>{project.name}</p>
-    {#if launching || starting}
-      <p class="starting"><SessionIcon status="starting" /> Starting Claude…</p>
-    {:else}
-      <Button size="sm" onclick={start}>Start Claude</Button>
-    {/if}
-    {#if failure && !launching}
-      <p class="failure">{failure}</p>
-    {/if}
-  </div>
+  <Empty.Root>
+    <Empty.Header>
+      <Empty.Title>{project.name}</Empty.Title>
+      <Empty.Description>{displayPath}</Empty.Description>
+    </Empty.Header>
+    <Empty.Content>
+      {#if launching || starting}
+        <p class="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner /> Starting Claude…
+        </p>
+      {:else}
+        <Button size="sm" onclick={start}>Start Claude</Button>
+      {/if}
+      {#if failure && !launching}
+        <Alert.Root variant="destructive">
+          <Alert.Description>{failure}</Alert.Description>
+        </Alert.Root>
+      {/if}
+    </Empty.Content>
+  </Empty.Root>
 {/if}
-
-<style>
-  .empty {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 8px;
-    align-items: center;
-    justify-content: center;
-    color: #999;
-  }
-
-  .failure {
-    color: #ff7b72;
-  }
-
-  .starting {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-  }
-</style>

@@ -122,35 +122,14 @@
   * {
     @apply border-border outline-ring/50;
   }
+  html,
   body {
-    @apply bg-background text-foreground;
+    @apply h-full;
+  }
+  body {
+    @apply bg-background text-sm text-foreground;
   }
   html {
     @apply font-sans;
-  }
-}
-
-@layer base {
-  html,
-  body {
-    height: 100%;
-  }
-
-  body {
-    margin: 0;
-    font-family: system-ui, sans-serif;
-    font-size: 14px;
-    color: #e6e6e6;
-    background: #1a1a1a;
-  }
-
-  pre {
-    overflow-x: auto;
-    padding: 6px 8px;
-    margin: 4px 0;
-    font-size: 12px;
-    white-space: pre-wrap;
-    background: #242424;
-    border-radius: 4px;
   }
 }

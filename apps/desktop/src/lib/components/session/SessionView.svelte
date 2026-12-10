@@ -1,4 +1,5 @@
 <script lang="ts">
+  import * as Alert from '#lib/components/ui/alert/index.js';
   import type { Session } from '#lib/sessions/session.svelte.js';
   import ConversationFeed from './ConversationFeed.svelte';
   import PromptForm from './PromptForm.svelte';
@@ -21,7 +22,7 @@
   const running = $derived(session.conversation.outcome === 'running');
 </script>
 
-<div class="session">
+<div class="flex min-h-0 flex-1 flex-col">
   <SessionToolbar
     {name}
     {displayPath}
@@ -35,7 +36,9 @@
     {onRestart}
   />
   {#if session.failure}
-    <p class="failure">{session.failure}</p>
+    <Alert.Root variant="destructive" class="mx-3 mt-2 w-auto">
+      <Alert.Description>{session.failure}</Alert.Description>
+    </Alert.Root>
   {/if}
   <ConversationFeed
     entries={session.conversation.entries}
@@ -46,17 +49,3 @@
     <PromptForm bind:draft={session.draft} onSend={() => session.send()} />
   {/if}
 </div>
-
-<style>
-  .session {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-  }
-
-  .failure {
-    padding: 0 12px;
-    color: #ff7b72;
-  }
-</style>

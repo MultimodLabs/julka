@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Textarea } from '#lib/components/ui/textarea/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   let { draft = $bindable(), onSend }: { draft: string; onSend: () => Promise<void> } = $props();
 
@@ -19,26 +20,13 @@
   }
 </script>
 
-<form onsubmit={submit}>
-  <textarea bind:value={draft} rows="3" placeholder="Ask Claude…" {@attach focus}></textarea>
+<form class="flex items-end gap-2 border-t p-3" onsubmit={submit}>
+  <Textarea
+    class="max-h-48 min-h-16 flex-1 resize-none overflow-y-auto text-sm md:text-sm"
+    bind:value={draft}
+    rows={3}
+    placeholder="Ask Claude…"
+    {@attach focus}
+  />
   <Button type="submit" size="sm" disabled={sending || draft.trim() === ''}>Send</Button>
 </form>
-
-<style>
-  form {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    padding: 8px 12px;
-    border-top: 1px solid #333;
-  }
-
-  textarea {
-    flex: 1;
-    color: inherit;
-    font: inherit;
-    background: #242424;
-    border: 1px solid #333;
-    border-radius: 4px;
-  }
-</style>
