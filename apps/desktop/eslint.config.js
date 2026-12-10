@@ -9,6 +9,21 @@ import { loadConfig } from '@sveltejs/load-config';
 
 const svelteConfig = (await loadConfig('./', { traverse: false }))?.config;
 
+const tauri = [
+  {
+    regex: '(^|/)bindings(\\.[cm]?[jt]s)?$',
+    importNames: ['commands', 'events'],
+    allowTypeImports: true,
+    message: 'Only src/lib/backend talks to Tauri.'
+  },
+  { regex: '^@tauri-apps/', message: 'Only src/lib/backend talks to Tauri.' }
+];
+
+const display = {
+  regex: '(\\.svelte$|(^|/)components/)',
+  message: 'Logic does not depend on the display.'
+};
+
 const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 
 export default defineConfig(
@@ -25,8 +40,6 @@ export default defineConfig(
       globals: { ...globals.browser, ...globals.node }
     },
     rules: {
-      // typescript-eslint strongly recommend that you do not use the no-undef lint rule on TypeScript projects.
-      // see: https://typescript-eslint.io/troubleshooting/faqs/eslint/#i-get-errors-from-the-no-undef-rule-about-global-variables-not-being-defined-even-though-there-are-no-typescript-errors
       'no-undef': 'off'
     }
   },
@@ -42,7 +55,6 @@ export default defineConfig(
     }
   },
   {
-    // Config files are outside tsconfig: lint them without type information.
     files: ['eslint.config.js', 'prettier.config.js'],
     extends: [ts.configs.disableTypeChecked]
   },
@@ -56,8 +68,17 @@ export default defineConfig(
     }
   },
   {
-    // Override or add rule settings here, such as:
-    // 'svelte/button-has-type': 'error'
-    rules: {}
+    files: ['src/**/*.{ts,js,svelte}'],
+    ignores: ['src/lib/backend/**', 'src/lib/bindings.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': ['error', { patterns: tauri }]
+    }
+  },
+  {
+    files: ['src/lib/**/*.{ts,js}'],
+    ignores: ['src/lib/backend/**', 'src/lib/bindings.ts', 'src/lib/components/**'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': ['error', { patterns: [...tauri, display] }]
+    }
   }
 );
