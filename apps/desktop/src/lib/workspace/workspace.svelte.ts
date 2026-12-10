@@ -32,6 +32,7 @@ export class Workspace {
   private readonly resuming = new SvelteMap<string, Promise<Session>>();
   private readonly removing = new SvelteSet<string>();
   private readonly closing = new SvelteSet<SessionId>();
+  private readonly launching = new SvelteSet<SessionId>();
   private readonly resumeFailures = new SvelteMap<string, string>();
   private readonly onlyLookedAt = new SvelteSet<SessionId>();
   private readonly pastRequests = new SvelteMap<string, number>();
@@ -317,11 +318,22 @@ export class Workspace {
   }
 
   async closeSession(id: SessionId): Promise<void> {
+    if (this.launching.has(id)) {
+      throw new Error('Claude is still starting this session');
+    }
     if (this.closing.has(id)) return;
+    this.closing.add(id);
+    try {
+      await this.stopAndForget(id);
+    } finally {
+      this.closing.delete(id);
+    }
+  }
+
+  private async stopAndForget(id: SessionId): Promise<void> {
     const session = this.registry.sessions.get(id);
     if (session) {
-      this.closing.add(id);
-      await stopIfRunning(session).finally(() => this.closing.delete(id));
+      await stopIfRunning(session);
     }
     const path = this.projectOf(id);
     this.registry.forget(id);
@@ -351,11 +363,13 @@ export class Workspace {
     folder = past?.cwd ?? path
   ): Promise<Session> {
     const startedFrom = this.selection();
+    const session = this.registry.create(folder, past);
     const start = past === null ? this.markStarting(path, folder, startedFrom) : null;
-    let session: Session;
+    this.launching.add(session.id);
     try {
-      session = await this.registry.start(folder, past);
+      await this.registry.begin(session);
     } finally {
+      this.launching.delete(session.id);
       if (start !== null) this.starts.delete(start);
     }
     if (this.removing.has(path) || !this.projects.some((known) => known.path === path)) {
@@ -363,7 +377,7 @@ export class Workspace {
       this.registry.forget(session.id);
       throw new Error('The project was removed while Claude was starting');
     }
-    if (this.closing.has(session.id) || !this.registry.sessions.has(session.id)) {
+    if (!this.registry.sessions.has(session.id)) {
       throw new Error('The session was closed while Claude was starting');
     }
     this.open.set(path, [...(this.open.get(path) ?? []), session.id]);

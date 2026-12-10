@@ -607,16 +607,17 @@ describe('workspace', () => {
     expect(workspace.projects.map((project) => project.path)).toEqual(['/code/julka']);
   });
 
-  it('does not open a session closed while it was starting', async () => {
-    const { workspace } = setup();
+  it('refuses to close a session while Claude is starting it', async () => {
+    const { backend, workspace } = setup();
     await workspace.addProject('/code/julka');
 
     const starting = workspace.startClaude();
-    await workspace.closeSession(1);
 
-    await expect(starting).rejects.toThrow('The session was closed while Claude was starting');
-    expect(workspace.sessionsOf('/code/julka')).toEqual([]);
-    expect(workspace.currentSession).toBeNull();
+    await expect(workspace.closeSession(1)).rejects.toThrow(
+      'Claude is still starting this session'
+    );
+    expect(await starting).toBe(workspace.currentSession);
+    expect(backend.orders).toEqual([]);
   });
 
   it('shows the start of the project when the session in view was stopped by a failed removal', async () => {

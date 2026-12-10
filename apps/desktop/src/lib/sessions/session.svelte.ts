@@ -30,6 +30,10 @@ export class Session {
     return this.resumed?.title ?? this.firstPrompt() ?? 'New session';
   }
 
+  get resumedId(): string | null {
+    return this.resumed?.id ?? null;
+  }
+
   get agentSessionId(): string | null {
     return this.conversation.agentSessionId ?? this.resumed?.id ?? null;
   }

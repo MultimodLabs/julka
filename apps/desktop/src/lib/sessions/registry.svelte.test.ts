@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { FakeBackend } from '#lib/backend/fake-backend.js';
+import type { PastSession } from '#lib/bindings.js';
 import { randomSessionId, SessionRegistry } from './registry.svelte.js';
+import type { Session } from './session.svelte.js';
 
 function setup() {
   const backend = new FakeBackend();
@@ -9,11 +11,21 @@ function setup() {
   return { backend, registry };
 }
 
+async function start(
+  registry: SessionRegistry,
+  workingDir: string,
+  resumed: PastSession | null = null
+): Promise<Session> {
+  const session = registry.create(workingDir, resumed);
+  await registry.begin(session);
+  return session;
+}
+
 describe('session registry', () => {
   it('resumes an earlier session of a folder', async () => {
     const { backend, registry } = setup();
 
-    await registry.start('/repo', {
+    await start(registry, '/repo', {
       id: 's-old',
       cwd: '/repo',
       title: 'Fix the build',
@@ -26,7 +38,7 @@ describe('session registry', () => {
   it('starts a session in a folder under a new id', async () => {
     const { backend, registry } = setup();
 
-    const session = await registry.start('/repo');
+    const session = await start(registry, '/repo');
 
     expect(backend.started).toEqual([{ session: 1, workingDir: '/repo', resume: null }]);
     expect(registry.sessions.get(1)).toBe(session);
@@ -35,8 +47,8 @@ describe('session registry', () => {
   it('routes each update to its own session', async () => {
     const { backend, registry } = setup();
     await registry.connect();
-    const first = await registry.start('/a');
-    const second = await registry.start('/b');
+    const first = await start(registry, '/a');
+    const second = await start(registry, '/b');
 
     backend.publish({
       session: 2,
@@ -60,7 +72,7 @@ describe('session registry', () => {
     const { backend, registry } = setup();
     await registry.connect();
 
-    const starting = registry.start('/repo');
+    const starting = start(registry, '/repo');
     backend.publish({
       session: 1,
       change: { type: 'agent', event: { type: 'state_changed', state: 'working' } }
@@ -73,9 +85,9 @@ describe('session registry', () => {
   it('refuses an id already in use without touching the running session', async () => {
     const backend = new FakeBackend();
     const registry = new SessionRegistry(backend, () => 1);
-    const running = await registry.start('/a');
+    const running = await start(registry, '/a');
 
-    await expect(registry.start('/b')).rejects.toThrow('session 1 is already running');
+    expect(() => registry.create('/b')).toThrow('session 1 is already running');
     expect(registry.sessions.get(1)).toBe(running);
     expect(backend.started).toHaveLength(1);
   });
@@ -84,15 +96,26 @@ describe('session registry', () => {
     const { backend, registry } = setup();
     backend.failure = 'claude not found';
 
-    await expect(registry.start('/repo')).rejects.toThrow('claude not found');
+    await expect(start(registry, '/repo')).rejects.toThrow('claude not found');
     expect(registry.sessions.size).toBe(0);
+  });
+
+  it('knows a created session before Claude starts it', async () => {
+    const { backend, registry } = setup();
+
+    const session = registry.create('/repo');
+
+    expect(registry.sessions.get(1)).toBe(session);
+    expect(backend.started).toEqual([]);
+    await registry.begin(session);
+    expect(backend.started).toEqual([{ session: 1, workingDir: '/repo', resume: null }]);
   });
 
   it('lists the sessions that need the user', async () => {
     const { backend, registry } = setup();
     await registry.connect();
-    await registry.start('/a');
-    const waiting = await registry.start('/b');
+    await start(registry, '/a');
+    const waiting = await start(registry, '/b');
 
     backend.publish({
       session: 2,
@@ -105,7 +128,7 @@ describe('session registry', () => {
   it('forgets a session it was asked to forget', async () => {
     const { backend, registry } = setup();
     await registry.connect();
-    const session = await registry.start('/repo');
+    const session = await start(registry, '/repo');
 
     registry.forget(session.id);
     backend.publish({ session: 1, change: { type: 'ended', errorOutput: [] } });
@@ -117,7 +140,7 @@ describe('session registry', () => {
   it('stops listening when disconnected', async () => {
     const { backend, registry } = setup();
     const disconnect = await registry.connect();
-    const session = await registry.start('/repo');
+    const session = await start(registry, '/repo');
 
     disconnect();
     backend.publish({ session: 1, change: { type: 'ended', errorOutput: [] } });
