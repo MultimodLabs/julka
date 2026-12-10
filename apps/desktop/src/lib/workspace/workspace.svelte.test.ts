@@ -28,6 +28,45 @@ describe('workspace', () => {
     expect(workspace.projects).toEqual([{ path: '/code/julka', name: 'julka' }]);
   });
 
+  it('puts the sessions still running back in their project when it loads', async () => {
+    const { backend, store, workspace } = setup();
+    store.saved = [{ path: '/code/julka', name: 'julka' }];
+    backend.running = [
+      {
+        id: 4,
+        project: '/code/julka',
+        workingDir: '/code/julka',
+        resumed: null,
+        changes: [],
+        seq: 0
+      }
+    ];
+
+    await workspace.load();
+
+    expect(workspace.sessionsOf('/code/julka').map((session) => session.id)).toEqual([4]);
+    expect(workspace.currentSession).toBeNull();
+  });
+
+  it('takes back the running sessions even when the projects cannot be read', async () => {
+    const { backend, store, workspace } = setup();
+    store.failure = 'disk full';
+    backend.running = [
+      {
+        id: 4,
+        project: '/code/julka',
+        workingDir: '/code/julka',
+        resumed: null,
+        changes: [],
+        seq: 0
+      }
+    ];
+
+    await expect(workspace.load()).rejects.toThrow('disk full');
+
+    expect(backend.orders).toEqual([{ session: 4, order: { type: 'stop' } }]);
+  });
+
   it('saves an added project and selects it', async () => {
     const { store, workspace } = setup();
 

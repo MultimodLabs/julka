@@ -1,5 +1,6 @@
 use std::fmt;
 use std::io;
+use std::path::PathBuf;
 
 use crate::agent::AgentEvent;
 use crate::agent::DecodeError;
@@ -37,7 +38,23 @@ pub enum SessionOrder {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionUpdate {
     pub session: SessionId,
+    pub seq: u32,
     pub change: SessionChange,
+}
+
+#[cfg_attr(
+    feature = "bindings",
+    derive(serde::Serialize, specta::Type),
+    serde(rename_all = "camelCase")
+)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunningSession {
+    pub id: SessionId,
+    pub project: PathBuf,
+    pub working_dir: PathBuf,
+    pub resumed: Option<String>,
+    pub changes: Vec<SessionChange>,
+    pub seq: u32,
 }
 
 #[cfg_attr(
@@ -60,6 +77,9 @@ pub enum SessionChange {
     OrderFailed {
         order: SessionOrder,
         reason: String,
+    },
+    Ordered {
+        order: SessionOrder,
     },
     Crashed {
         reason: String,

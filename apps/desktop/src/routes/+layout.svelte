@@ -35,9 +35,11 @@
         workspace.home = home;
       })
       .catch(reportStartupFailure);
-    workspace.load().catch(reportStartupFailure);
     const connected = registry.connect();
-    connected.catch(reportStartupFailure);
+    connected
+      .catch(reportStartupFailure)
+      .then(() => workspace.load())
+      .catch(reportStartupFailure);
     const listening = tauriLifecycle.onQuitRequested(() => void quitting.request());
     listening.catch(reportStartupFailure);
     return () => {

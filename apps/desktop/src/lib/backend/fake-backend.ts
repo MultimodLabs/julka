@@ -1,6 +1,7 @@
 import type {
   PastSession,
   ProjectHistory,
+  RunningSession,
   SessionId,
   SessionOrder,
   SessionUpdate,
@@ -17,8 +18,17 @@ export class FakeBackend implements Backend {
   failure: string | null = null;
   private listener: ((update: SessionUpdate) => void) | null = null;
 
-  startSession(session: SessionId, workingDir: string, resume: string | null): Promise<void> {
+  projects: string[] = [];
+  running: RunningSession[] = [];
+
+  startSession(
+    session: SessionId,
+    project: string,
+    workingDir: string,
+    resume: string | null
+  ): Promise<void> {
     this.started.push({ session, workingDir, resume });
+    this.projects.push(project);
     return this.settle();
   }
 
@@ -45,8 +55,12 @@ export class FakeBackend implements Backend {
     });
   }
 
-  publish(update: SessionUpdate): void {
-    this.listener?.(update);
+  runningSessions(): Promise<RunningSession[]> {
+    return Promise.resolve(this.running);
+  }
+
+  publish(update: Omit<SessionUpdate, 'seq'> & { seq?: number }): void {
+    this.listener?.({ seq: 0, ...update });
   }
 
   private settle(): Promise<void> {

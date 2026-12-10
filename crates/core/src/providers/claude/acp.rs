@@ -30,6 +30,7 @@ impl AgentProfile for ClaudeAcp {
 
     fn session_setup(&self, launch: &AgentLaunch) -> SessionSetup {
         SessionSetup {
+            project: launch.project.clone(),
             cwd: launch.working_dir.clone(),
             resume: launch.resume_session.clone(),
             mode: Some(ASK_BEFORE_ACTING.into()),

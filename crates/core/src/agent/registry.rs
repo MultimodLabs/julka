@@ -1,16 +1,52 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{Notify, watch};
 
-use crate::agent::{SessionId, SessionOrder, StartError, UnknownSession};
+use crate::agent::{
+    AgentEvent, RunningSession, SessionChange, SessionId, SessionOrder, SessionUpdate, StartError,
+    UnknownSession,
+};
 
-type Orders = HashMap<SessionId, UnboundedSender<SessionOrder>>;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Place {
+    pub(crate) project: PathBuf,
+    pub(crate) working_dir: PathBuf,
+    pub(crate) resumed: Option<String>,
+}
+
+struct Slot {
+    orders: UnboundedSender<SessionOrder>,
+    place: Place,
+    changes: Vec<SessionChange>,
+    seq: u32,
+}
+
+impl Slot {
+    fn record(&mut self, change: SessionChange) -> u32 {
+        self.seq = self.seq.saturating_add(1);
+        match (self.changes.last_mut(), change) {
+            (
+                Some(SessionChange::Agent {
+                    event: AgentEvent::AssistantText { text: kept },
+                }),
+                SessionChange::Agent {
+                    event: AgentEvent::AssistantText { text },
+                },
+            ) => kept.push_str(&text),
+            (_, change) => self.changes.push(change),
+        }
+        self.seq
+    }
+}
+
+type Slots = HashMap<SessionId, Slot>;
 
 struct Sessions {
-    orders: Mutex<Orders>,
+    slots: Mutex<Slots>,
     emptied: Notify,
     closing: watch::Sender<bool>,
 }
@@ -21,7 +57,7 @@ pub(crate) struct SessionRegistry(Arc<Sessions>);
 impl Default for SessionRegistry {
     fn default() -> Self {
         Self(Arc::new(Sessions {
-            orders: Mutex::default(),
+            slots: Mutex::default(),
             emptied: Notify::new(),
             closing: watch::Sender::new(false),
         }))
@@ -32,25 +68,31 @@ impl SessionRegistry {
     pub(crate) fn reserve(
         &self,
         id: SessionId,
+        place: Place,
     ) -> Result<UnboundedReceiver<SessionOrder>, StartError> {
-        let mut sessions = self.lock();
+        let mut slots = self.lock();
         if *self.0.closing.borrow() {
             return Err(StartError::ShuttingDown);
         }
         let (orders, received) = unbounded_channel();
-        match sessions.entry(id) {
+        match slots.entry(id) {
             Entry::Occupied(_) => Err(StartError::AlreadyRunning(id)),
             Entry::Vacant(free) => {
-                free.insert(orders);
+                free.insert(Slot {
+                    orders,
+                    place,
+                    changes: Vec::new(),
+                    seq: 0,
+                });
                 Ok(received)
             }
         }
     }
 
     pub(crate) fn release(&self, id: SessionId) {
-        let mut orders = self.lock();
-        orders.remove(&id);
-        if orders.is_empty() {
+        let mut slots = self.lock();
+        slots.remove(&id);
+        if slots.is_empty() {
             self.0.emptied.notify_waiters();
         }
     }
@@ -58,15 +100,53 @@ impl SessionRegistry {
     pub(crate) fn order(&self, id: SessionId, order: SessionOrder) -> Result<(), UnknownSession> {
         self.lock()
             .get(&id)
-            .and_then(|orders| orders.send(order).ok())
+            .and_then(|slot| slot.orders.send(order).ok())
             .ok_or(UnknownSession(id))
     }
 
+    pub(crate) fn publish(
+        &self,
+        id: SessionId,
+        change: SessionChange,
+        updates: &UnboundedSender<SessionUpdate>,
+    ) {
+        let mut slots = self.lock();
+        let seq = slots
+            .get_mut(&id)
+            .map_or(0, |slot| slot.record(change.clone()));
+        let _nobody_listening = updates.send(SessionUpdate {
+            session: id,
+            seq,
+            change,
+        });
+    }
+
+    pub(crate) fn record(&self, id: SessionId, change: SessionChange) {
+        let _ = self.lock().get_mut(&id).map(|slot| slot.record(change));
+    }
+
+    pub(crate) fn running(&self) -> Vec<RunningSession> {
+        let mut running: Vec<RunningSession> = self
+            .lock()
+            .iter()
+            .map(|(id, slot)| RunningSession {
+                id: *id,
+                project: slot.place.project.clone(),
+                working_dir: slot.place.working_dir.clone(),
+                resumed: slot.place.resumed.clone(),
+                changes: slot.changes.clone(),
+                seq: slot.seq,
+            })
+            .collect();
+        running.sort_by_key(|session| session.id.0);
+        running
+    }
+
     pub(crate) fn close(&self) {
-        let sessions = self.lock();
+        let slots = self.lock();
         self.0.closing.send_replace(true);
-        for orders in sessions.values() {
-            let _ = orders.send(SessionOrder::Stop);
+        for slot in slots.values() {
+            let _ = slot.orders.send(SessionOrder::Stop);
         }
     }
 
@@ -79,11 +159,6 @@ impl SessionRegistry {
             .await;
     }
 
-    #[cfg(test)]
-    pub(crate) fn contains(&self, id: SessionId) -> bool {
-        self.lock().contains_key(&id)
-    }
-
     pub(crate) async fn until_empty(&self) {
         loop {
             let emptied = self.0.emptied.notified();
@@ -94,11 +169,16 @@ impl SessionRegistry {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn contains(&self, id: SessionId) -> bool {
+        self.lock().contains_key(&id)
+    }
+
     pub(crate) fn clear(&self) {
         self.lock().clear();
     }
 
-    fn lock(&self) -> MutexGuard<'_, Orders> {
-        self.0.orders.lock().expect("sessions lock")
+    fn lock(&self) -> MutexGuard<'_, Slots> {
+        self.0.slots.lock().expect("sessions lock")
     }
 }

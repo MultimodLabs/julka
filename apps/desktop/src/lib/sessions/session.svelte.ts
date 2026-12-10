@@ -23,7 +23,8 @@ export class Session {
     readonly id: SessionId,
     readonly workingDir: string,
     private readonly backend: Backend,
-    private readonly resumed: PastSession | null = null
+    private readonly resumed: PastSession | null = null,
+    readonly project: string = workingDir
   ) {}
 
   get title(): string {

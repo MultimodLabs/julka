@@ -6,7 +6,8 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
-	startSession: (session: SessionId, workingDir: string, resume: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_session", { session, workingDir, resume }, options),
+	startSession: (session: SessionId, project: string, workingDir: string, resume: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_session", { session, project, workingDir, resume }, options),
+	runningSessions: (options?: InvokeOptions) => __TAURI_INVOKE<RunningSession[]>("running_sessions", undefined, options),
 	listSessions: (workingDir: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectHistory>("list_sessions", { workingDir }, options),
 	orderSession: (session: SessionId, order: SessionOrder, options?: InvokeOptions) => __TAURI_INVOKE<null>("order_session", { session, order }, options),
 	listProjects: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("list_projects", undefined, options),
@@ -72,7 +73,16 @@ export type QuotaWindow = {
 	status: QuotaStatus,
 };
 
-export type SessionChange = { type: "agent"; event: AgentEvent } | { type: "unreadable"; error: DecodeError } | { type: "order_failed"; order: SessionOrder; reason: string } | { type: "crashed"; reason: string; errorOutput: string[] } | { type: "ended"; errorOutput: string[] };
+export type RunningSession = {
+	id: SessionId,
+	project: string,
+	workingDir: string,
+	resumed: string | null,
+	changes: SessionChange[],
+	seq: number,
+};
+
+export type SessionChange = { type: "agent"; event: AgentEvent } | { type: "unreadable"; error: DecodeError } | { type: "order_failed"; order: SessionOrder; reason: string } | { type: "ordered"; order: SessionOrder } | { type: "crashed"; reason: string; errorOutput: string[] } | { type: "ended"; errorOutput: string[] };
 
 export type SessionId = number;
 
@@ -80,6 +90,7 @@ export type SessionOrder = { type: "send_prompt"; text: string } | { type: "allo
 
 export type SessionUpdate = {
 	session: SessionId,
+	seq: number,
 	change: SessionChange,
 };
 

@@ -111,6 +111,115 @@ describe('session registry', () => {
     expect(backend.started).toEqual([{ session: 1, workingDir: '/repo', resume: null }]);
   });
 
+  it('tells the backend which project a session belongs to', async () => {
+    const { backend, registry } = setup();
+
+    await registry.begin(registry.create('/repo/worktrees/56064', null, '/repo'));
+
+    expect(backend.projects).toEqual(['/repo']);
+  });
+
+  it('takes back the sessions still running with what they published', async () => {
+    const { backend, registry } = setup();
+    backend.running = [
+      {
+        id: 4,
+        project: '/repo',
+        workingDir: '/repo/worktrees/56064',
+        resumed: 's-old',
+        changes: [
+          {
+            type: 'agent',
+            event: { type: 'session_started', sessionId: 's-old', model: 'opus', models: [] }
+          },
+          { type: 'agent', event: { type: 'state_changed', state: 'idle' } }
+        ],
+        seq: 2
+      }
+    ];
+
+    const [session] = await registry.adoptRunning();
+
+    expect(registry.sessions.get(4)).toBe(session);
+    expect(session.project).toBe('/repo');
+    expect(session.workingDir).toBe('/repo/worktrees/56064');
+    expect(session.status).toBe('idle');
+    expect(session.runs('s-old')).toBe(true);
+  });
+
+  it('ignores the updates of a session it already took back', async () => {
+    const { backend, registry } = setup();
+    backend.running = [
+      { id: 4, project: '/repo', workingDir: '/repo', resumed: null, changes: [], seq: 2 }
+    ];
+    await registry.connect();
+    const [session] = await registry.adoptRunning();
+    const said = (text: string, seq: number) =>
+      backend.publish({
+        session: 4,
+        seq,
+        change: { type: 'agent', event: { type: 'assistant_text', text } }
+      });
+
+    said('already seen', 2);
+    said('new', 3);
+
+    expect(session.conversation.entries).toMatchObject([{ kind: 'text', text: 'new' }]);
+  });
+
+  it('applies the updates that arrived while it was taking a session back', async () => {
+    const { backend, registry } = setup();
+    backend.running = [
+      { id: 4, project: '/repo', workingDir: '/repo', resumed: null, changes: [], seq: 2 }
+    ];
+    await registry.connect();
+    const said = (text: string, seq: number) =>
+      backend.publish({
+        session: 4,
+        seq,
+        change: { type: 'agent', event: { type: 'assistant_text', text } }
+      });
+
+    said('already kept', 2);
+    said('late', 3);
+    const [session] = await registry.adoptRunning();
+
+    expect(session.conversation.entries).toMatchObject([{ kind: 'text', text: 'late' }]);
+  });
+
+  it('never goes back on the updates it has seen', async () => {
+    const { backend, registry } = setup();
+    backend.running = [
+      { id: 4, project: '/repo', workingDir: '/repo', resumed: null, changes: [], seq: 2 }
+    ];
+    await registry.connect();
+    const [session] = await registry.adoptRunning();
+    const said = (text: string, seq: number) =>
+      backend.publish({
+        session: 4,
+        seq,
+        change: { type: 'agent', event: { type: 'assistant_text', text } }
+      });
+
+    said('unnumbered', 0);
+    said('old', 2);
+
+    expect(session.conversation.entries).toMatchObject([{ kind: 'text', text: 'unnumbered' }]);
+  });
+
+  it('takes back the running sessions it is asked to keep and stops the others', async () => {
+    const { backend, registry } = setup();
+    backend.running = [
+      { id: 4, project: '/kept', workingDir: '/kept', resumed: null, changes: [], seq: 0 },
+      { id: 5, project: '/gone', workingDir: '/gone', resumed: null, changes: [], seq: 0 }
+    ];
+
+    await registry.adoptRunning((known) => known.project === '/kept');
+
+    expect([...registry.sessions.keys()]).toEqual([4]);
+    expect(backend.orders).toEqual([{ session: 5, order: { type: 'stop' } }]);
+  });
+
   it('lists the sessions that need the user', async () => {
     const { backend, registry } = setup();
     await registry.connect();
