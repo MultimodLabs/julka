@@ -105,6 +105,20 @@ describe('conversation', () => {
     ]);
   });
 
+  it('rebuilds what the user asked from the orders kept by the backend', () => {
+    const rebuilt = after(
+      { type: 'ordered', order: { type: 'send_prompt', text: 'Fix the build' } },
+      permission,
+      { type: 'ordered', order: { type: 'allow', requestId: 'r1' } },
+      { type: 'ordered', order: { type: 'choose_model', model: 'haiku' } }
+    );
+
+    expect(rebuilt.entries).toMatchObject([
+      { kind: 'prompt', text: 'Fix the build' },
+      { kind: 'permission', permission: { requestId: 'r1', status: 'allowed' } }
+    ]);
+  });
+
   it('joins what the user said in pieces in an earlier turn', () => {
     const replayed = after(said('Fix '), said('the build'));
 

@@ -1,7 +1,7 @@
 use julka_core::acp::Supervisor;
 use std::path::PathBuf;
 
-use julka_core::agent::{AgentLaunch, PastSession, SessionId, SessionOrder};
+use julka_core::agent::{AgentLaunch, PastSession, RunningSession, SessionId, SessionOrder};
 use julka_core::process::SystemProcessRunner;
 use julka_core::projects::{GitWorktrees, Project, ProjectRepository, Worktree, WorktreeSource};
 use julka_core::providers::AgentProfile;
@@ -29,10 +29,12 @@ impl AppProjects {
 pub async fn start_session(
     supervisor: State<'_, AppSupervisor>,
     session: SessionId,
+    project: String,
     working_dir: String,
     resume: Option<String>,
 ) -> Result<(), String> {
     let launch = AgentLaunch {
+        project: project.into(),
         resume_session: resume,
         ..AgentLaunch::in_dir(working_dir)
     };
@@ -44,6 +46,12 @@ pub async fn start_session(
         )
         .await
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn running_sessions(supervisor: State<'_, AppSupervisor>) -> Vec<RunningSession> {
+    supervisor.running()
 }
 
 #[derive(serde::Serialize, specta::Type)]

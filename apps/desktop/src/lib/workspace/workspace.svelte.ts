@@ -81,7 +81,23 @@ export class Workspace {
   }
 
   async load(): Promise<void> {
-    this.projects = await this.store.list();
+    try {
+      this.projects = await this.store.list();
+    } finally {
+      await this.takeBackRunningSessions();
+    }
+  }
+
+  private async takeBackRunningSessions(): Promise<void> {
+    const projectOf = (folder: string) =>
+      this.projects.find((known) => samePath(known.path, folder));
+    const adopted = await this.registry.adoptRunning(
+      (known) => projectOf(known.project) !== undefined
+    );
+    for (const session of adopted) {
+      const path = projectOf(session.project)?.path ?? session.project;
+      this.open.set(path, [...(this.open.get(path) ?? []), session.id]);
+    }
   }
 
   async addProject(path: string): Promise<void> {
@@ -384,7 +400,7 @@ export class Workspace {
     folder = past?.cwd ?? path
   ): Promise<Session> {
     const startedFrom = this.selection();
-    const session = this.registry.create(folder, past);
+    const session = this.registry.create(folder, past, path);
     const start = past === null ? this.markStarting(path, folder, startedFrom) : null;
     this.launching.add(session.id);
     try {

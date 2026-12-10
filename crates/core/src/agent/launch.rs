@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentLaunch {
+    pub project: PathBuf,
     pub working_dir: PathBuf,
     pub account_home: Option<PathBuf>,
     pub model: Option<String>,
@@ -10,8 +11,10 @@ pub struct AgentLaunch {
 
 impl AgentLaunch {
     pub fn in_dir(working_dir: impl Into<PathBuf>) -> Self {
+        let working_dir = working_dir.into();
         Self {
-            working_dir: working_dir.into(),
+            project: working_dir.clone(),
+            working_dir,
             account_home: None,
             model: None,
             resume_session: None,
@@ -30,6 +33,7 @@ mod tests {
         assert_eq!(
             AgentLaunch::in_dir("/repo"),
             AgentLaunch {
+                project: PathBuf::from("/repo"),
                 working_dir: PathBuf::from("/repo"),
                 account_home: None,
                 model: None,

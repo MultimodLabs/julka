@@ -62,6 +62,7 @@ impl<H: AgentHandle> SessionActor<H> {
         let publisher = Publisher {
             id: self.id,
             updates: self.updates.clone(),
+            sessions: self.sessions.clone(),
         };
         let open_timeout = self.open_timeout;
         let sessions = self.sessions.clone();
@@ -166,14 +167,16 @@ fn refuse_orders(
 struct Publisher {
     id: SessionId,
     updates: UnboundedSender<SessionUpdate>,
+    sessions: SessionRegistry,
 }
 
 impl Publisher {
     fn publish(&self, change: SessionChange) {
-        let _nobody_listening = self.updates.send(SessionUpdate {
-            session: self.id,
-            change,
-        });
+        self.sessions.publish(self.id, change, &self.updates);
+    }
+
+    fn remember(&self, change: SessionChange) {
+        self.sessions.record(self.id, change);
     }
 
     fn agent(&self, event: AgentEvent) {
@@ -249,6 +252,9 @@ impl Conversation {
                         self.cancel_turn(agent, &session);
                         return Ok(Ending::Ended);
                     };
+                    self.publisher.remember(SessionChange::Ordered {
+                        order: order.clone(),
+                    });
                     match self.carry_out(&order, agent, &mut session) {
                         Ok(Flow::Continue) => {}
                         Ok(Flow::Stop) => return Ok(Ending::Ended),

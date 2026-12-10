@@ -7,9 +7,9 @@ use tokio::sync::oneshot;
 use crate::acp::listing::list_sessions;
 use crate::acp::session::SessionActor;
 use crate::acp::{AgentLauncher, ListError, SessionSetup};
-use crate::agent::registry::SessionRegistry;
+use crate::agent::registry::{Place, SessionRegistry};
 use crate::agent::{
-    PastSession, SessionId, SessionOrder, SessionUpdate, StartError, UnknownSession,
+    PastSession, RunningSession, SessionId, SessionOrder, SessionUpdate, StartError, UnknownSession,
 };
 use crate::process::CommandSpec;
 
@@ -45,7 +45,12 @@ impl<L: AgentLauncher> Supervisor<L> {
         command: &CommandSpec,
         setup: SessionSetup,
     ) -> Result<(), StartError> {
-        let orders = self.sessions.reserve(id)?;
+        let place = Place {
+            project: setup.project.clone(),
+            working_dir: setup.cwd.clone(),
+            resumed: setup.resume.clone(),
+        };
+        let orders = self.sessions.reserve(id, place)?;
         let (transport, handle) = match self.launcher.launch(command).await {
             Ok(launched) => launched,
             Err(error) => {
@@ -83,6 +88,10 @@ impl<L: AgentLauncher> Supervisor<L> {
         self.sessions.order(session, order)
     }
 
+    pub fn running(&self) -> Vec<RunningSession> {
+        self.sessions.running()
+    }
+
     pub async fn shutdown(&self, grace: Duration) -> bool {
         self.sessions.close();
         tokio::time::timeout(grace, self.sessions.until_empty())
@@ -113,7 +122,9 @@ mod tests {
     use crate::acp::PlainDialect;
     use crate::acp::fake::{FakeAgent, FakeLauncher, HandleLog, Seen, Step, options};
     use crate::agent::UserPrompt;
-    use crate::agent::{AgentEvent, AgentState, FailureReason, PromptOutcome, SessionChange};
+    use crate::agent::{
+        AgentEvent, AgentState, FailureReason, PromptOutcome, RunningSession, SessionChange,
+    };
 
     const WAIT: Duration = Duration::from_secs(2);
 
@@ -134,6 +145,7 @@ mod tests {
 
     fn setup() -> SessionSetup {
         SessionSetup {
+            project: "/repo".into(),
             cwd: "/repo".into(),
             resume: None,
             mode: None,
@@ -390,6 +402,108 @@ mod tests {
             timeout(WAIT, bench.supervisor.shutdown(WAIT))
                 .await
                 .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_running_session_can_be_found_again_with_what_it_published() {
+        let mut bench = Bench::new();
+        let agent = FakeAgent::default();
+        bench.start(&agent).await;
+
+        assert_eq!(
+            bench.supervisor.running(),
+            vec![RunningSession {
+                id: SESSION,
+                project: "/repo".into(),
+                working_dir: "/repo".into(),
+                resumed: None,
+                changes: vec![agent_says(agent.started_event()), state(AgentState::Idle)],
+                seq: 2,
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn running_sessions_are_listed_by_id() {
+        let bench = Bench::new();
+        for id in [SessionId(9), SessionId(3)] {
+            bench.launcher.prepare(FakeAgent::default());
+            bench
+                .supervisor
+                .start(id, &command(), setup())
+                .await
+                .unwrap();
+        }
+
+        let ids: Vec<SessionId> = bench
+            .supervisor
+            .running()
+            .into_iter()
+            .map(|session| session.id)
+            .collect();
+        assert_eq!(ids, [SessionId(3), SessionId(9)]);
+    }
+
+    #[tokio::test]
+    async fn every_update_of_a_session_is_numbered_in_order() {
+        let mut bench = Bench::new();
+        bench.launcher.prepare(FakeAgent::default());
+        bench
+            .supervisor
+            .start(SESSION, &command(), setup())
+            .await
+            .unwrap();
+
+        let first = bench.updates.recv().await.unwrap();
+        let second = bench.updates.recv().await.unwrap();
+
+        assert_eq!((first.seq, second.seq), (1, 2));
+    }
+
+    #[tokio::test]
+    async fn an_ended_session_is_no_longer_running() {
+        let mut bench = Bench::new();
+        bench.start(&FakeAgent::default()).await;
+        bench.order(SessionOrder::Stop);
+
+        assert!(matches!(bench.next().await, SessionChange::Ended { .. }));
+        wait_until(|| bench.supervisor.running().is_empty()).await;
+    }
+
+    #[tokio::test]
+    async fn what_the_user_asked_is_kept_for_whoever_finds_the_session_again() {
+        let mut bench = Bench::new();
+        let agent = FakeAgent::default();
+        agent.plays(vec![
+            text("Do"),
+            text("ne."),
+            Step::End(StopReason::EndTurn),
+        ]);
+        bench.start(&agent).await;
+
+        bench.order(prompt("fix the build"));
+        for _ in 0..5 {
+            bench.next().await;
+        }
+        let kept = bench.supervisor.running().remove(0);
+
+        assert_eq!(
+            kept.changes[2..],
+            [
+                SessionChange::Ordered {
+                    order: prompt("fix the build")
+                },
+                state(AgentState::Working),
+                agent_says(AgentEvent::AssistantText {
+                    text: "Done.".into()
+                }),
+                agent_says(AgentEvent::PromptCompleted {
+                    outcome: PromptOutcome::Completed,
+                    cost_usd: None,
+                }),
+                state(AgentState::Idle),
+            ]
         );
     }
 

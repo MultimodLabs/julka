@@ -17,6 +17,7 @@ use crate::agent::ModelChoice;
 
 #[derive(Debug, Clone)]
 pub struct SessionSetup {
+    pub project: PathBuf,
     pub cwd: PathBuf,
     pub resume: Option<String>,
     pub mode: Option<String>,
@@ -331,6 +332,7 @@ mod tests {
 
     fn setup() -> SessionSetup {
         SessionSetup {
+            project: "/repo".into(),
             cwd: "/repo".into(),
             resume: None,
             mode: None,

@@ -1,13 +1,20 @@
 import type {
   ProjectHistory,
   Project,
+  RunningSession,
   SessionId,
   SessionOrder,
   SessionUpdate
 } from '#lib/bindings.js';
 
 export interface Backend {
-  startSession(session: SessionId, workingDir: string, resume: string | null): Promise<void>;
+  startSession(
+    session: SessionId,
+    project: string,
+    workingDir: string,
+    resume: string | null
+  ): Promise<void>;
+  runningSessions(): Promise<RunningSession[]>;
   listSessions(workingDir: string): Promise<ProjectHistory>;
   orderSession(session: SessionId, order: SessionOrder): Promise<void>;
   onSessionUpdate(listener: (update: SessionUpdate) => void): Promise<() => void>;

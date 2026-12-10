@@ -26,6 +26,7 @@ mod tests {
     fn an_update_reaches_the_front_as_tagged_camel_case_json() {
         let update = SessionUpdated(SessionUpdate {
             session: SessionId(7),
+            seq: 3,
             change: SessionChange::Agent {
                 event: AgentEvent::RequestCancelled {
                     request_id: "r1".into(),
@@ -35,7 +36,7 @@ mod tests {
 
         assert_eq!(
             serde_json::to_value(update).unwrap(),
-            json!({"session": 7, "change": {"type": "agent", "event": {"type": "request_cancelled", "requestId": "r1"}}})
+            json!({"session": 7, "seq": 3, "change": {"type": "agent", "event": {"type": "request_cancelled", "requestId": "r1"}}})
         );
     }
 

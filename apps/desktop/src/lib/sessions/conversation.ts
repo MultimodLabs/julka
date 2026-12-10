@@ -98,6 +98,8 @@ export function applyChange(conversation: Conversation, change: SessionChange): 
       return append(conversation, notice('A line from the agent could not be read', 'error'));
     case 'order_failed':
       return append(retryAnswer(conversation, change.order), notice(change.reason, 'error'));
+    case 'ordered':
+      return replayOrder(conversation, change.order);
     case 'crashed':
       return close(
         conversation,
@@ -106,6 +108,19 @@ export function applyChange(conversation: Conversation, change: SessionChange): 
       );
     case 'ended':
       return close(conversation, 'ended', notice('The agent has stopped', 'info'));
+  }
+}
+
+function replayOrder(conversation: Conversation, order: SessionOrder): Conversation {
+  switch (order.type) {
+    case 'send_prompt':
+      return withPrompt(conversation, order.text);
+    case 'allow':
+      return withAnswer(conversation, order.requestId, 'allowed');
+    case 'deny':
+      return withAnswer(conversation, order.requestId, 'denied');
+    default:
+      return conversation;
   }
 }
 
