@@ -3,6 +3,13 @@
 
   let sending = $state(false);
 
+  function focus(field: HTMLTextAreaElement) {
+    const typing = document.activeElement?.matches('input, textarea, [contenteditable]') ?? false;
+    if (!typing) {
+      field.focus();
+    }
+  }
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     sending = true;
@@ -12,7 +19,7 @@
 </script>
 
 <form onsubmit={submit}>
-  <textarea bind:value={draft} rows="3" placeholder="Ask Claude…"></textarea>
+  <textarea bind:value={draft} rows="3" placeholder="Ask Claude…" {@attach focus}></textarea>
   <button type="submit" disabled={sending || draft.trim() === ''}>Send</button>
 </form>
 
