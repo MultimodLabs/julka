@@ -30,10 +30,10 @@
   } = $props();
 </script>
 
-<div class="toolbar">
-  <span class="title">
-    <strong>{name}</strong>
-    <span class="path">{displayPath}</span>
+<header class="flex h-12 shrink-0 items-center gap-2 border-b px-3">
+  <span class="flex min-w-0 flex-1 items-baseline gap-2">
+    <strong class="text-sm font-semibold">{name}</strong>
+    <span class="truncate text-xs text-muted-foreground">{displayPath}</span>
   </span>
   {#if models.length > 0}
     <ModelPicker {model} {models} disabled={status !== 'idle'} onChoose={onChooseModel} />
@@ -46,30 +46,4 @@
       Start Claude again
     </Button>
   {/if}
-</div>
-
-<style>
-  .toolbar {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    padding: 8px 12px;
-    border-bottom: 1px solid #333;
-  }
-
-  .title {
-    display: flex;
-    flex: 1;
-    gap: 8px;
-    align-items: baseline;
-    min-width: 0;
-  }
-
-  .path {
-    overflow: hidden;
-    font-size: 12px;
-    color: #888;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-</style>
+</header>

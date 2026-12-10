@@ -42,18 +42,22 @@
   });
 </script>
 
-<section class="feed">
+<section class="relative flex min-h-0 flex-1 flex-col">
   <VList
     data={[...entries]}
     getKey={(entry: Entry) => entry.id}
     bind:this={list}
     onscroll={followScroll}
-    class="entries"
+    class="flex-1"
   >
     {#snippet children(entry: Entry)}
-      <div class="entry">
+      <div class="px-3 py-1">
         {#if entry.kind === 'prompt'}
-          <p class="prompt">{entry.text}</p>
+          <p
+            class="ml-auto w-fit max-w-[80%] rounded-lg bg-muted px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap"
+          >
+            {entry.text}
+          </p>
         {:else if entry.kind === 'text'}
           <Response content={entry.text} class="text-sm" />
         {:else if entry.kind === 'tool'}
@@ -74,7 +78,14 @@
             onDeny={() => onDeny(entry.permission.requestId)}
           />
         {:else}
-          <p class={['notice', { error: entry.tone === 'error' }]}>{entry.text}</p>
+          <p
+            class={[
+              'text-xs',
+              entry.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'
+            ]}
+          >
+            {entry.text}
+          </p>
         {/if}
       </div>
     {/snippet}
@@ -91,33 +102,3 @@
     </Button>
   {/if}
 </section>
-
-<style>
-  .feed {
-    position: relative;
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-  }
-
-  .feed :global(.entries) {
-    flex: 1;
-  }
-
-  .entry {
-    padding: 5px 12px;
-  }
-
-  .prompt {
-    color: #7fb4ff;
-  }
-
-  .notice {
-    color: #999;
-  }
-
-  .error {
-    color: #ff7b72;
-  }
-</style>

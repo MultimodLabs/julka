@@ -58,9 +58,18 @@
     </div>
   {/if}
   <Collapsible.Content class="mt-1 space-y-1 pl-5">
-    <pre>{JSON.stringify(input, null, 2)}</pre>
+    <pre
+      class="overflow-x-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap">{JSON.stringify(
+        input,
+        null,
+        2
+      )}</pre>
     {#if result}
-      <pre class={result.isError ? 'text-red-400' : 'text-muted-foreground'}>{result.output}</pre>
+      <pre
+        class={[
+          'overflow-x-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap',
+          result.isError ? 'text-destructive' : 'text-muted-foreground'
+        ]}>{result.output}</pre>
     {/if}
   </Collapsible.Content>
 </Collapsible.Root>

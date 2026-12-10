@@ -1,4 +1,7 @@
 <script lang="ts">
+  import * as Alert from '#lib/components/ui/alert/index.js';
+  import * as Empty from '#lib/components/ui/empty/index.js';
+  import { Button } from '#lib/components/ui/button/index.js';
   import ProjectList from '#lib/components/projects/ProjectList.svelte';
   import ResumingView from '#lib/components/projects/ResumingView.svelte';
   import ProjectSessions from '#lib/components/projects/ProjectSessions.svelte';
@@ -106,9 +109,11 @@
   </Resizable.Pane>
   <Resizable.Handle />
   <Resizable.Pane defaultSize={80}>
-    <main>
+    <main class="flex h-full min-w-0 flex-col">
       {#if failure}
-        <p class="failure">{failure}</p>
+        <Alert.Root variant="destructive" class="mx-3 mt-2 w-auto">
+          <Alert.Description>{failure}</Alert.Description>
+        </Alert.Root>
       {/if}
       {#if workspace.current && workspace.currentPast}
         {#key workspace.currentPast.id}
@@ -139,27 +144,23 @@
           />
         {/key}
       {:else}
-        <p class="empty">Add a project to start.</p>
+        <Empty.Root>
+          <Empty.Header>
+            {#if workspace.projects.length === 0}
+              <Empty.Title>No project yet</Empty.Title>
+              <Empty.Description>Add a project to start.</Empty.Description>
+            {:else}
+              <Empty.Title>No project selected</Empty.Title>
+              <Empty.Description>Pick a project on the left.</Empty.Description>
+            {/if}
+          </Empty.Header>
+          {#if workspace.projects.length === 0}
+            <Empty.Content>
+              <Button size="sm" onclick={addProject}>Add a project</Button>
+            </Empty.Content>
+          {/if}
+        </Empty.Root>
       {/if}
     </main>
   </Resizable.Pane>
 </Resizable.PaneGroup>
-
-<style>
-  main {
-    display: flex;
-    height: 100%;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  .empty {
-    margin: auto;
-    color: #999;
-  }
-
-  .failure {
-    padding: 0 12px;
-    color: #ff7b72;
-  }
-</style>
