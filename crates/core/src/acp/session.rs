@@ -64,16 +64,23 @@ impl<H: AgentHandle> SessionActor<H> {
             updates: self.updates.clone(),
         };
         let open_timeout = self.open_timeout;
+        let sessions = self.sessions.clone();
         let mut opened = Some(opened);
         let connection = Client
             .v1()
             .name("julka")
             .connect_with(transport, async |agent: ConnectionTo<Agent>| {
-                let session = match timeout(open_timeout, open(&agent, &setup)).await {
-                    Ok(Ok(session)) => session,
-                    Ok(Err(error)) => return Ok(Ending::NotOpened(error.to_string())),
-                    Err(_) => {
-                        return Ok(Ending::NotOpened("the agent did not answer in time".into()));
+                let opening = timeout(open_timeout, open(&agent, &setup));
+                let session = tokio::select! {
+                    opened = opening => match opened {
+                        Ok(Ok(session)) => session,
+                        Ok(Err(error)) => return Ok(Ending::NotOpened(error.to_string())),
+                        Err(_) => {
+                            return Ok(Ending::NotOpened("the agent did not answer in time".into()));
+                        }
+                    },
+                    () = sessions.until_closing() => {
+                        return Ok(Ending::NotOpened("Julka is quitting".into()));
                     }
                 };
                 publisher.agent(AgentEvent::SessionStarted {
@@ -145,12 +152,14 @@ fn refuse_orders(
     reason: &str,
 ) {
     orders.close();
-    std::iter::from_fn(|| orders.try_recv().ok()).for_each(|order| {
-        publisher.publish(SessionChange::OrderFailed {
-            order,
-            reason: reason.into(),
-        })
-    });
+    std::iter::from_fn(|| orders.try_recv().ok())
+        .filter(|order| *order != SessionOrder::Stop)
+        .for_each(|order| {
+            publisher.publish(SessionChange::OrderFailed {
+                order,
+                reason: reason.into(),
+            })
+        });
 }
 
 #[derive(Clone)]

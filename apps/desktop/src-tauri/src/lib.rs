@@ -3,6 +3,7 @@ mod commands;
 mod events;
 #[cfg(feature = "mcp-bridge")]
 mod inspection;
+mod lifecycle;
 
 use julka_core::acp::Supervisor;
 use julka_core::process::SystemProcessRunner;
@@ -23,6 +24,8 @@ pub fn run() {
     #[cfg(feature = "mcp-bridge")]
     let app = inspection::with_bridge(app);
     app.invoke_handler(builder.invoke_handler())
+        .on_window_event(lifecycle::keep_running_when_closed)
+        .on_menu_event(lifecycle::on_menu)
         .setup(move |app| {
             #[cfg(feature = "mcp-bridge")]
             inspection::allow_bridge(app)?;
@@ -32,10 +35,16 @@ pub fn run() {
             let projects = open_projects(app).map_err(|error| error.to_string());
             app.manage(commands::AppProjects::new(projects));
             tauri::async_runtime::spawn(events::publish_updates(app.handle().clone(), updates));
+            #[cfg(target_os = "macos")]
+            lifecycle::ask_before_quitting_from_the_menu(app)?;
+            if let Err(error) = lifecycle::add_tray(app) {
+                eprintln!("Julka has no tray icon, closing the window quits: {error}");
+            }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(lifecycle::on_run);
 }
 
 fn open_projects(app: &App) -> Result<Box<dyn ProjectRepository + Send + Sync>, Box<dyn Error>> {
