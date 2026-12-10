@@ -28,7 +28,7 @@ const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 
 export default defineConfig(
   includeIgnoreFile(gitignorePath),
-  { ignores: ['src/lib/bindings.ts'] },
+  { ignores: ['src/lib/bindings.ts', 'src/lib/components/ai-elements/**'] },
   js.configs.recommended,
   ts.configs.recommendedTypeChecked,
   svelte.configs.recommended,
