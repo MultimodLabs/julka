@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '#lib/components/ui/button/index.js';
   import type { Entry } from '#lib/sessions/conversation.js';
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import { VList, type VListHandle } from 'virtua/svelte';
@@ -79,9 +80,15 @@
     {/snippet}
   </VList>
   {#if !atBottom}
-    <button class="to-bottom" title="Scroll to the latest message" onclick={toLatest}>
-      <ArrowDown class="size-4" />
-    </button>
+    <Button
+      variant="secondary"
+      size="icon-sm"
+      class="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-md"
+      title="Scroll to the latest message"
+      onclick={toLatest}
+    >
+      <ArrowDown />
+    </Button>
   {/if}
 </section>
 
@@ -100,16 +107,6 @@
 
   .entry {
     padding: 5px 12px;
-  }
-
-  .to-bottom {
-    position: absolute;
-    bottom: 12px;
-    left: 50%;
-    display: flex;
-    padding: 6px;
-    border-radius: 9999px;
-    transform: translateX(-50%);
   }
 
   .prompt {

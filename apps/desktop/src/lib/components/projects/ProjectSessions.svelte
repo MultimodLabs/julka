@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '#lib/components/ui/button/index.js';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import GitBranch from '@lucide/svelte/icons/git-branch';
   import { Folding } from '#lib/workspace/folding.svelte.js';
@@ -42,7 +43,7 @@
   } = $props();
 
   const hoverAction =
-    'absolute top-1 right-1 flex size-5 items-center justify-center rounded-md border-0 bg-transparent p-0 text-muted-foreground opacity-0 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:opacity-100 [&>svg]:size-3.5';
+    "absolute top-1 right-1 size-5 text-muted-foreground opacity-0 focus-visible:opacity-100 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground dark:hover:bg-sidebar-accent [&_svg:not([class*='size-'])]:size-3.5";
   const folding = new Folding();
   const context = $derived({ searching, selectedSession, selectedPast });
 
@@ -69,7 +70,9 @@
             </button>
           {/snippet}
         </Sidebar.MenuSubButton>
-        <button
+        <Button
+          variant="ghost"
+          size="icon-xs"
           class={[
             hoverAction,
             'group-focus-within/session:opacity-100 group-hover/session:opacity-100'
@@ -78,7 +81,7 @@
           onclick={() => onClose(session.id)}
         >
           <X />
-        </button>
+        </Button>
       </div>
     {:else if row.kind === 'starting'}
       <Sidebar.MenuSubButton size="sm" aria-disabled="true" class="w-full text-muted-foreground">
@@ -167,7 +170,9 @@
             </span>
           {/if}
           {#if group.head !== null}
-            <button
+            <Button
+              variant="ghost"
+              size="icon-xs"
               class={[
                 hoverAction,
                 'group-focus-within/worktree:opacity-100 group-hover/worktree:opacity-100'
@@ -179,7 +184,7 @@
               }}
             >
               <Plus />
-            </button>
+            </Button>
           {/if}
         </div>
         {#if open}

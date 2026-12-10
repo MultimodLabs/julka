@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '#lib/components/ui/button/index.js';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import type { ModelChoice } from '#lib/bindings.js';
   import ModelPicker from './ModelPicker.svelte';
@@ -39,9 +40,11 @@
   {/if}
   <StatusBadge {status} />
   {#if running}
-    <button onclick={onStop}>Stop</button>
+    <Button variant="outline" size="sm" onclick={onStop}>Stop</Button>
   {:else}
-    <button onclick={onRestart} disabled={starting}>Start Claude again</button>
+    <Button variant="outline" size="sm" onclick={onRestart} disabled={starting}>
+      Start Claude again
+    </Button>
   {/if}
 </div>
 

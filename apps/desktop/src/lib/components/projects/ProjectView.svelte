@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button } from '#lib/components/ui/button/index.js';
   import SessionIcon from '#lib/components/SessionIcon.svelte';
   import SessionView from '#lib/components/session/SessionView.svelte';
   import type { Session } from '#lib/sessions/session.svelte.js';
@@ -53,7 +54,7 @@
     {#if launching || starting}
       <p class="starting"><SessionIcon status="starting" /> Starting Claude…</p>
     {:else}
-      <button onclick={start}>Start Claude</button>
+      <Button size="sm" onclick={start}>Start Claude</Button>
     {/if}
     {#if failure && !launching}
       <p class="failure">{failure}</p>
