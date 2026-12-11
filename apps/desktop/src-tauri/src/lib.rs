@@ -1,3 +1,4 @@
+mod adapter;
 mod bindings;
 mod commands;
 mod events;
@@ -32,6 +33,8 @@ pub fn run() {
             builder.mount_events(app);
             let (supervisor, updates) = Supervisor::new(SystemProcessRunner::default());
             app.manage::<commands::AppSupervisor>(supervisor);
+            app.manage(adapter::AppClaude::default());
+            adapter::install_adapter(app.handle().clone());
             let projects = open_projects(app).map_err(|error| error.to_string());
             app.manage(commands::AppProjects::new(projects));
             tauri::async_runtime::spawn(events::publish_updates(app.handle().clone(), updates));

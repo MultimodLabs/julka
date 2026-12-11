@@ -5,8 +5,9 @@ use julka_core::agent::{AgentLaunch, PastSession, RunningSession, SessionId, Ses
 use julka_core::process::SystemProcessRunner;
 use julka_core::projects::{GitWorktrees, Project, ProjectRepository, Worktree, WorktreeSource};
 use julka_core::providers::AgentProfile;
-use julka_core::providers::claude::ClaudeAcp;
 use tauri::State;
+
+use crate::adapter::AppClaude;
 
 pub type AppSupervisor = Supervisor<SystemProcessRunner>;
 
@@ -28,6 +29,7 @@ impl AppProjects {
 #[specta::specta]
 pub async fn start_session(
     supervisor: State<'_, AppSupervisor>,
+    claude: State<'_, AppClaude>,
     session: SessionId,
     project: String,
     working_dir: String,
@@ -38,11 +40,12 @@ pub async fn start_session(
         resume_session: resume,
         ..AgentLaunch::in_dir(working_dir)
     };
+    let claude = claude.current();
     supervisor
         .start(
             session,
-            &ClaudeAcp.command(&launch),
-            ClaudeAcp.session_setup(&launch),
+            &claude.command(&launch),
+            claude.session_setup(&launch),
         )
         .await
         .map_err(|error| error.to_string())
@@ -65,6 +68,7 @@ pub struct ProjectHistory {
 #[specta::specta]
 pub async fn list_sessions(
     supervisor: State<'_, AppSupervisor>,
+    claude: State<'_, AppClaude>,
     working_dir: String,
 ) -> Result<ProjectHistory, String> {
     let launch = AgentLaunch::in_dir(&working_dir);
@@ -77,7 +81,7 @@ pub async fn list_sessions(
         .map(|worktree| worktree.path.clone())
         .collect();
     let sessions = supervisor
-        .list_sessions(&ClaudeAcp.command(&launch), &folders)
+        .list_sessions(&claude.current().command(&launch), &folders)
         .await
         .map_err(|error| error.to_string())?;
     Ok(ProjectHistory {

@@ -12,11 +12,13 @@ pub struct NpmPackage {
     pub version: &'static str,
 }
 
-impl NpmPackage {
-    fn spec(&self) -> String {
-        format!("{}@{}", self.name, self.version)
+impl fmt::Display for NpmPackage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}@{}", self.name, self.version)
     }
+}
 
+impl NpmPackage {
     fn folder(&self) -> String {
         self.name.replace('/', "__")
     }
@@ -72,7 +74,7 @@ impl PackageInstaller for Npm {
                 "--no-audit",
                 "--no-fund",
             ])
-            .arg(package.spec())
+            .arg(package.to_string())
             .current_dir(prefix)
             .output()?;
         if output.status.success() {
@@ -119,7 +121,7 @@ impl<'a, I: PackageInstaller> PackageStore<'a, I> {
 
     fn stage(&self, package: &NpmPackage, staging: &Path) -> Result<PathBuf, InstallError> {
         self.installer.install(package, staging)?;
-        entry_point(staging, package).ok_or_else(|| InstallError::Unusable(package.spec()))
+        entry_point(staging, package).ok_or_else(|| InstallError::Unusable(package.to_string()))
     }
 }
 
