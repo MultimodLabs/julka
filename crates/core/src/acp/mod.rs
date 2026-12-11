@@ -11,7 +11,7 @@ mod updates;
 
 pub use dialect::{Dialect, PlainDialect};
 pub(crate) use handshake::chosen_model;
-pub use handshake::{OpenError, OpenedSession, SessionSetup, open};
+pub use handshake::{HistoryTap, OpenError, OpenedSession, SessionSetup, open};
 pub use launcher::AgentLauncher;
 pub use listing::ListError;
 pub use permissions::{Decision, answer, permission_requested};

@@ -10,9 +10,10 @@ use agent_client_protocol::v1::schema::{
     AgentCapabilities, CancelNotification, InitializeRequest, InitializeResponse,
     ListSessionsRequest, ListSessionsResponse, LoadSessionRequest, LoadSessionResponse,
     NewSessionRequest, NewSessionResponse, PermissionOption, PermissionOptionKind, PromptRequest,
-    PromptResponse, RequestPermissionOutcome, RequestPermissionRequest, SessionCapabilities,
-    SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelectOption, SessionId,
-    SessionInfo, SessionListCapabilities, SessionNotification, SetSessionConfigOptionRequest,
+    PromptResponse, RequestPermissionOutcome, RequestPermissionRequest, ResumeSessionRequest,
+    ResumeSessionResponse, SessionCapabilities, SessionConfigOption, SessionConfigOptionCategory,
+    SessionConfigSelectOption, SessionId, SessionInfo, SessionListCapabilities,
+    SessionNotification, SessionResumeCapabilities, SetSessionConfigOptionRequest,
     SetSessionConfigOptionResponse, StopReason, ToolCallUpdate,
 };
 use agent_client_protocol::{
@@ -46,6 +47,9 @@ pub(crate) enum Seen {
     Answer(RequestPermissionOutcome),
     Refusal(String),
     Cancel,
+    Read(String),
+    Resume(String),
+    Load(String),
 }
 
 #[derive(Clone, Default)]
@@ -60,6 +64,11 @@ pub(crate) struct FakeAgent {
     lists_sessions: bool,
     refuses_listing: bool,
     history: Option<Vec<Value>>,
+    reads_history: bool,
+    fails_reading: bool,
+    refuses_resume: bool,
+    cannot_load: bool,
+    resume_gate: Option<Arc<Notify>>,
 }
 
 pub(crate) fn tool_call(id: &str) -> Value {
@@ -130,6 +139,48 @@ impl FakeAgent {
         }
     }
 
+    pub(crate) fn reading(history: Vec<Value>) -> Self {
+        Self {
+            reads_history: true,
+            ..Self::remembering(history)
+        }
+    }
+
+    pub(crate) fn failing_to_read(history: Vec<Value>) -> Self {
+        Self {
+            fails_reading: true,
+            ..Self::reading(history)
+        }
+    }
+
+    pub(crate) fn refusing_resume(history: Vec<Value>) -> Self {
+        Self {
+            refuses_resume: true,
+            ..Self::reading(history)
+        }
+    }
+
+    pub(crate) fn stuck_with(history: Vec<Value>) -> Self {
+        Self {
+            cannot_load: true,
+            ..Self::refusing_resume(history)
+        }
+    }
+
+    pub(crate) fn holding_resume(self) -> Self {
+        Self {
+            resume_gate: Some(Arc::default()),
+            ..self
+        }
+    }
+
+    pub(crate) fn finishes_resuming(&self) {
+        self.resume_gate
+            .as_ref()
+            .expect("the fake agent was not built to hold its resume")
+            .notify_one();
+    }
+
     pub(crate) fn started_event(&self) -> AgentEvent {
         let (model, models) = if self.offers_models {
             let models = OFFERED_MODELS.map(|model| ModelChoice {
@@ -198,6 +249,7 @@ impl FakeAgent {
             self.clone(),
             self.clone(),
         );
+        let (on_read, on_resume) = (self.clone(), self.clone());
         let quit = self.quit.clone();
         Agent
             .v1()
@@ -209,12 +261,21 @@ impl FakeAgent {
                     let listing = self
                         .lists_sessions
                         .then(SessionListCapabilities::new);
+                    let resume = self.reads_history.then(SessionResumeCapabilities::new);
+                    let reading = self
+                        .reads_history
+                        .then(|| json!({"sessionRead": {"supported": true}}))
+                        .and_then(|meta| meta.as_object().cloned());
                     responder.respond(
-                        InitializeResponse::new(request.protocol_version).agent_capabilities(
-                            AgentCapabilities::new()
-                                .load_session(self.history.is_some())
-                                .session_capabilities(SessionCapabilities::new().list(listing)),
-                        ),
+                        InitializeResponse::new(request.protocol_version)
+                            .agent_capabilities(
+                                AgentCapabilities::new()
+                                    .load_session(self.history.is_some() && !self.cannot_load)
+                                    .session_capabilities(
+                                        SessionCapabilities::new().list(listing).resume(resume),
+                                    ),
+                            )
+                            .meta(reading),
                     )
                 },
                 on_receive_request!(),
@@ -232,15 +293,22 @@ impl FakeAgent {
             )
             .on_receive_request(
                 async move |request: LoadSessionRequest, responder, client| {
-                    for update in on_load.history.clone().unwrap_or_default() {
-                        client.send_notification(
-                            serde_json::from_value::<SessionNotification>(
-                                json!({"sessionId": request.session_id, "update": update}),
-                            )
-                            .unwrap(),
-                        )?;
-                    }
+                    on_load.saw(Seen::Load(request.session_id.to_string()));
+                    on_load.tell_history(&client, &request.session_id)?;
                     responder.respond(LoadSessionResponse::new())
+                },
+                on_receive_request!(),
+            )
+            .on_receive_request(
+                async move |request: ResumeSessionRequest, responder, _client| {
+                    on_resume.saw(Seen::Resume(request.session_id.to_string()));
+                    if on_resume.refuses_resume {
+                        return responder.respond_with_error(Error::internal_error());
+                    }
+                    if let Some(gate) = &on_resume.resume_gate {
+                        gate.notified().await;
+                    }
+                    responder.respond(ResumeSessionResponse::new())
                 },
                 on_receive_request!(),
             )
@@ -360,6 +428,19 @@ impl FakeAgent {
                 },
                 on_receive_request!(),
             )
+            .on_receive_request(
+                async move |request: UntypedMessage, responder, client| {
+                    let session =
+                        SessionId::new(request.params["sessionId"].as_str().unwrap_or_default());
+                    on_read.saw(Seen::Read(session.to_string()));
+                    if request.method != "_session/read" || on_read.fails_reading {
+                        return responder.respond_with_error(Error::method_not_found());
+                    }
+                    on_read.tell_history(&client, &session)?;
+                    responder.respond(json!({}))
+                },
+                on_receive_request!(),
+            )
             .on_receive_notification(
                 async move |_: CancelNotification, _client| {
                     on_cancel.saw(Seen::Cancel);
@@ -400,6 +481,22 @@ impl FakeAgent {
             .await
             .unwrap_err();
         self.saw(Seen::Refusal(refused.message));
+    }
+
+    fn tell_history(
+        &self,
+        client: &ConnectionTo<Client>,
+        session: &SessionId,
+    ) -> Result<(), Error> {
+        for update in self.history.clone().unwrap_or_default() {
+            client.send_notification(
+                serde_json::from_value::<SessionNotification>(
+                    json!({"sessionId": session, "update": update}),
+                )
+                .unwrap(),
+            )?;
+        }
+        Ok(())
     }
 
     fn saw(&self, seen: Seen) {

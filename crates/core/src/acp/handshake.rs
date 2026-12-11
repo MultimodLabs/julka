@@ -1,16 +1,18 @@
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
-    InitializeRequest, LoadSessionRequest, Meta, NewSessionRequest, SessionConfigId,
-    SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory, SessionConfigSelect,
-    SessionConfigValueId, SessionId, SetSessionConfigOptionRequest, SetSessionModeRequest,
+    InitializeRequest, InitializeResponse, LoadSessionRequest, Meta, NewSessionRequest,
+    ResumeSessionRequest, SessionConfigId, SessionConfigKind, SessionConfigOption,
+    SessionConfigOptionCategory, SessionConfigSelect, SessionConfigValueId, SessionId,
+    SessionNotification, SetSessionConfigOptionRequest, SetSessionModeRequest,
 };
 use agent_client_protocol::v1::{ActiveSession, ConnectionTo};
-use agent_client_protocol::{Agent, Error};
-use serde_json::Value;
+use agent_client_protocol::{Agent, Error, UntypedMessage};
+use serde_json::{Value, json};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::acp::Dialect;
 use crate::agent::ModelChoice;
@@ -32,6 +34,7 @@ pub struct OpenedSession {
     pub model: Option<String>,
     pub models: Vec<ModelChoice>,
     pub model_option: Option<SessionConfigId>,
+    pub replays_shown_history: bool,
 }
 
 #[derive(Debug)]
@@ -61,16 +64,105 @@ impl From<Error> for OpenError {
 
 type SessionConfig = Option<Vec<SessionConfigOption>>;
 
+const READ_HISTORY: &str = "_session/read";
+const SESSION_UPDATE: &str = "session/update";
+
+type Listener = (SessionId, UnboundedSender<SessionNotification>);
+
+#[derive(Debug, Clone, Default)]
+pub struct HistoryTap {
+    listener: Arc<Mutex<Option<Listener>>>,
+}
+
+impl HistoryTap {
+    pub fn catch(&self, message: UntypedMessage) -> Option<UntypedMessage> {
+        let listener = self.listener.lock().unwrap();
+        let heard = listener
+            .as_ref()
+            .filter(|_| message.method == SESSION_UPDATE)
+            .and_then(|(session, listener)| {
+                let notification: SessionNotification =
+                    serde_json::from_value(message.params.clone()).ok()?;
+                (notification.session_id == *session).then_some((listener, notification))
+            });
+        match heard {
+            Some((listener, notification)) => {
+                let _ = listener.send(notification);
+                None
+            }
+            None => Some(message),
+        }
+    }
+
+    fn listen(&self, session: SessionId) -> Listening<'_> {
+        let (listener, heard) = unbounded_channel();
+        *self.listener.lock().unwrap() = Some((session, listener));
+        Listening { tap: self, heard }
+    }
+}
+
+struct Listening<'a> {
+    tap: &'a HistoryTap,
+    heard: UnboundedReceiver<SessionNotification>,
+}
+
+impl Listening<'_> {
+    fn heard(mut self) -> Vec<SessionNotification> {
+        std::iter::from_fn(|| self.heard.try_recv().ok()).collect()
+    }
+}
+
+impl Drop for Listening<'_> {
+    fn drop(&mut self) {
+        *self.tap.listener.lock().unwrap() = None;
+    }
+}
+
+struct Capabilities {
+    loads: bool,
+    resumes: bool,
+    reads_history: bool,
+}
+
+impl From<InitializeResponse> for Capabilities {
+    fn from(initialized: InitializeResponse) -> Self {
+        let reads_history = initialized
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.get("sessionRead"))
+            .and_then(|read| read.get("supported"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let capabilities = initialized.agent_capabilities;
+        Self {
+            loads: capabilities.load_session,
+            resumes: capabilities.session_capabilities.resume.is_some(),
+            reads_history,
+        }
+    }
+}
+
 pub async fn open(
     agent: &ConnectionTo<Agent>,
     setup: &SessionSetup,
+    tap: &HistoryTap,
+    shown: &mut (dyn FnMut(SessionNotification) + Send),
 ) -> Result<OpenedSession, OpenError> {
-    let initialized = agent
+    let capabilities: Capabilities = agent
         .send_request(InitializeRequest::new(ProtocolVersion::V1))
         .block_task()
-        .await?;
-    let can_resume = initialized.agent_capabilities.load_session;
-    let (session, config) = start_session(agent, setup, can_resume).await?;
+        .await?
+        .into();
+    let history = match &setup.resume {
+        Some(earlier) if capabilities.resumes && capabilities.reads_history => {
+            read_history(agent, setup, earlier, tap).await
+        }
+        _ => None,
+    };
+    let read = history.is_some();
+    history.into_iter().flatten().for_each(shown);
+    let (session, config, replays_shown_history) =
+        start_session(agent, setup, &capabilities, read).await?;
     let id = session.session_id().clone();
     if let Some(mode) = &setup.mode {
         agent
@@ -90,6 +182,7 @@ pub async fn open(
             .map(|(_, select)| listed(&serde_json::to_value(&select.options).unwrap_or_default()))
             .unwrap_or_default(),
         model_option: offered.map(|(option, _)| option.id.clone()),
+        replays_shown_history,
     })
 }
 
@@ -112,22 +205,41 @@ fn model_of(option: &Value) -> Option<ModelChoice> {
     })
 }
 
+async fn read_history(
+    agent: &ConnectionTo<Agent>,
+    setup: &SessionSetup,
+    earlier: &str,
+    tap: &HistoryTap,
+) -> Option<Vec<SessionNotification>> {
+    let request = UntypedMessage::new(
+        READ_HISTORY,
+        json!({"sessionId": earlier, "cwd": setup.cwd}),
+    )
+    .ok()?;
+    let listening = tap.listen(SessionId::new(earlier));
+    agent.send_request(request).block_task().await.ok()?;
+    Some(listening.heard())
+}
+
+type Started = (ActiveSession<'static, Agent>, SessionConfig);
+
 async fn start_session(
     agent: &ConnectionTo<Agent>,
     setup: &SessionSetup,
-    can_resume: bool,
-) -> Result<(ActiveSession<'static, Agent>, SessionConfig), OpenError> {
+    capabilities: &Capabilities,
+    history_read: bool,
+) -> Result<(ActiveSession<'static, Agent>, SessionConfig, bool), OpenError> {
     match &setup.resume {
-        Some(earlier) if can_resume => {
-            let request =
-                LoadSessionRequest::new(earlier.clone(), &setup.cwd).meta(setup.meta.clone());
-            let loaded = agent
-                .load_session_from(request)
-                .block_task()
-                .start_session()
-                .await?;
-            Ok((loaded.session, loaded.response.config_options))
-        }
+        Some(earlier) if history_read => match resume(agent, setup, earlier).await {
+            Ok((session, config)) => Ok((session, config, false)),
+            Err(error) if !capabilities.loads => Err(error),
+            Err(_) => load(agent, setup, earlier)
+                .await
+                .map(|(session, config)| (session, config, true)),
+        },
+        Some(earlier) if capabilities.loads => load(agent, setup, earlier)
+            .await
+            .map(|(session, config)| (session, config, false)),
         Some(_) => Err(OpenError::CannotResume),
         None => {
             let request = NewSessionRequest::new(&setup.cwd).meta(setup.meta.clone());
@@ -136,9 +248,38 @@ async fn start_session(
                 .block_task()
                 .start_session()
                 .await?;
-            Ok((created.session, created.response.config_options))
+            Ok((created.session, created.response.config_options, false))
         }
     }
+}
+
+async fn resume(
+    agent: &ConnectionTo<Agent>,
+    setup: &SessionSetup,
+    earlier: &str,
+) -> Result<Started, OpenError> {
+    let request =
+        ResumeSessionRequest::new(earlier.to_owned(), &setup.cwd).meta(setup.meta.clone());
+    let resumed = agent
+        .resume_session_from(request)
+        .block_task()
+        .start_session()
+        .await?;
+    Ok((resumed.session, resumed.response.config_options))
+}
+
+async fn load(
+    agent: &ConnectionTo<Agent>,
+    setup: &SessionSetup,
+    earlier: &str,
+) -> Result<Started, OpenError> {
+    let request = LoadSessionRequest::new(earlier.to_owned(), &setup.cwd).meta(setup.meta.clone());
+    let loaded = agent
+        .load_session_from(request)
+        .block_task()
+        .start_session()
+        .await?;
+    Ok((loaded.session, loaded.response.config_options))
 }
 
 async fn choose_model(
@@ -197,6 +338,18 @@ mod tests {
 
     use super::*;
     use crate::acp::PlainDialect;
+
+    #[test]
+    fn claude_reads_history_and_resumes_sessions() {
+        let initialized: InitializeResponse = serde_json::from_str(include_str!(
+            "../../tests/fixtures/acp_claude_initialize.json"
+        ))
+        .unwrap();
+
+        let capabilities = Capabilities::from(initialized);
+
+        assert!(capabilities.loads && capabilities.resumes && capabilities.reads_history);
+    }
 
     #[derive(Clone, Copy)]
     struct FakeAgent {
@@ -399,11 +552,13 @@ mod tests {
         let opened = Client
             .v1()
             .connect_with(client_side, async |agent: ConnectionTo<Agent>| {
-                Ok(open(&agent, &setup).await.map(|opened| Opened {
-                    id: opened.session.session_id().to_string(),
-                    model: opened.model,
-                    models: opened.models,
-                }))
+                Ok(open(&agent, &setup, &HistoryTap::default(), &mut drop)
+                    .await
+                    .map(|opened| Opened {
+                        id: opened.session.session_id().to_string(),
+                        model: opened.model,
+                        models: opened.models,
+                    }))
             })
             .await
             .unwrap();
