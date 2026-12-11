@@ -18,6 +18,7 @@ serde = { version = "1", features = ["derive"], optional = true }
 serde_json = "1"
 specta = { version = "=2.0.0-rc.28", features = ["derive", "serde_json"], optional = true }
 specta-typescript = { version = "0.0.15", optional = true }
+tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["process", "io-util", "rt", "sync", "time", "macros"] }
 tokio-util = { version = "0.7.20", features = ["compat"] }
 which = "8.0.7"
@@ -26,5 +27,4 @@ which = "8.0.7"
 libc = "0.2"
 
 [dev-dependencies]
-tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
