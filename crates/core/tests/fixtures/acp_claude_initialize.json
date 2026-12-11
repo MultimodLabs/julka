@@ -1,0 +1,47 @@
+{
+  "protocolVersion": 1,
+  "agentCapabilities": {
+    "_meta": {
+      "claudeCode": {
+        "promptQueueing": true
+      },
+      "authStatus": {}
+    },
+    "promptCapabilities": {
+      "image": true,
+      "embeddedContext": true
+    },
+    "mcpCapabilities": {
+      "http": true,
+      "sse": true,
+      "acp": true
+    },
+    "auth": {
+      "logout": {},
+      "status": {}
+    },
+    "providers": {},
+    "loadSession": true,
+    "sessionCapabilities": {
+      "additionalDirectories": {},
+      "close": {},
+      "delete": {},
+      "fork": {},
+      "list": {},
+      "options": {},
+      "resume": {},
+      "status": {},
+      "systemPrompt": {
+        "mode": {
+          "override": {}
+        }
+      },
+      "title": {}
+    }
+  },
+  "_meta": {
+    "sessionRead": {
+      "supported": true
+    }
+  }
+}

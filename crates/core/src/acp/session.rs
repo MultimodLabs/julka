@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::Duration;
 
 use agent_client_protocol::v1::schema::{
@@ -9,17 +8,17 @@ use agent_client_protocol::v1::schema::{
 };
 use agent_client_protocol::v1::{ActiveSession, ConnectionTo, Dispatch, SessionMessage};
 use agent_client_protocol::{
-    Agent, Client, DynConnectTo, Error, Raw, Responder, is_connection_terminated,
-    is_incoming_transport_closed,
+    Agent, Client, DynConnectTo, Error, Handled, Raw, Responder, UntypedMessage,
+    is_connection_terminated, is_incoming_transport_closed, on_receive_notification,
 };
 use futures::FutureExt;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
-use crate::acp::Dialect;
 use crate::acp::{
-    Decision, SessionSetup, UpdateTranslator, answer, chosen_model, open, permission_requested,
+    Decision, HistoryTap, SessionSetup, UpdateTranslator, answer, chosen_model, open,
+    permission_requested,
 };
 use crate::agent::DecodeError;
 use crate::agent::registry::SessionRegistry;
@@ -67,11 +66,32 @@ impl<H: AgentHandle> SessionActor<H> {
         let open_timeout = self.open_timeout;
         let sessions = self.sessions.clone();
         let mut opened = Some(opened);
+        let tap = HistoryTap::default();
+        let catching = tap.clone();
         let connection = Client
             .v1()
             .name("julka")
+            .on_receive_notification(
+                async move |message: UntypedMessage, agent| {
+                    Ok(match catching.catch(message) {
+                        None => Handled::Yes,
+                        Some(message) => Handled::No {
+                            message: (message, agent),
+                            retry: false,
+                        },
+                    })
+                },
+                on_receive_notification!(),
+            )
             .connect_with(transport, async |agent: ConnectionTo<Agent>| {
-                let opening = timeout(open_timeout, open(&agent, &setup));
+                let mut translator = UpdateTranslator::reading(setup.dialect.clone());
+                let mut shown = |notification: SessionNotification| {
+                    translator
+                        .translate(notification.update)
+                        .into_iter()
+                        .for_each(|event| publisher.agent(event))
+                };
+                let opening = timeout(open_timeout, open(&agent, &setup, &tap, &mut shown));
                 let session = tokio::select! {
                     opened = opening => match opened {
                         Ok(Ok(session)) => session,
@@ -92,13 +112,14 @@ impl<H: AgentHandle> SessionActor<H> {
                 publisher.agent(AgentEvent::StateChanged {
                     state: AgentState::Idle,
                 });
-                let mut conversation = Conversation::new(
-                    publisher.clone(),
-                    session.model_option,
-                    setup.dialect.clone(),
-                );
+                let mut conversation =
+                    Conversation::new(publisher.clone(), session.model_option, translator);
                 let mut active = session.session;
-                conversation.replay(&mut active);
+                if session.replays_shown_history {
+                    skip_replay(&mut active);
+                } else {
+                    conversation.replay(&mut active);
+                }
                 let _ = opened.take().map(|opened| opened.send(Ok(())));
                 conversation.drive(&agent, active, &mut orders).await
             })
@@ -145,6 +166,10 @@ impl<H: AgentHandle> SessionActor<H> {
         refuse_orders(&mut orders, &publisher, "the session has ended");
         self.sessions.release(self.id);
     }
+}
+
+fn skip_replay(session: &mut ActiveSession<'static, Agent>) {
+    while let Some(Ok(_)) = session.read_update().now_or_never() {}
 }
 
 fn refuse_orders(
@@ -204,12 +229,12 @@ impl Conversation {
     fn new(
         publisher: Publisher,
         model_option: Option<SessionConfigId>,
-        dialect: Arc<dyn Dialect>,
+        translator: UpdateTranslator,
     ) -> Self {
         let (model_answers, answered_models) = unbounded_channel();
         Self {
             publisher,
-            translator: UpdateTranslator::reading(dialect),
+            translator,
             permissions: HashMap::new(),
             working: false,
             model_option,

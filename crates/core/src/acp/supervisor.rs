@@ -114,7 +114,7 @@ mod tests {
     use agent_client_protocol::v1::schema::{
         RequestPermissionOutcome, SelectedPermissionOutcome, StopReason,
     };
-    use serde_json::json;
+    use serde_json::{Value, json};
     use tokio::sync::mpsc::UnboundedReceiver;
     use tokio::time::timeout;
 
@@ -280,6 +280,162 @@ mod tests {
             .map(|text| agent_says(AgentEvent::from(UserPrompt::plain(text))))
             .collect();
         assert_eq!(published[2..], history);
+    }
+
+    fn said(lines: &[&str]) -> Vec<Value> {
+        lines
+            .iter()
+            .map(|line| json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": line}}))
+            .collect()
+    }
+
+    fn history_of(lines: &[&str]) -> Vec<SessionChange> {
+        lines
+            .iter()
+            .map(|line| agent_says(AgentEvent::from(UserPrompt::plain(*line))))
+            .collect()
+    }
+
+    fn resumed() -> SessionSetup {
+        SessionSetup {
+            resume: Some("s-old".into()),
+            ..setup()
+        }
+    }
+
+    fn published(bench: &mut Bench) -> Vec<SessionChange> {
+        std::iter::from_fn(|| bench.updates.try_recv().ok())
+            .map(|update| update.change)
+            .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_agent_that_reads_history_resumes_the_session_without_replaying_it() {
+        let mut bench = Bench::new();
+        let agent = FakeAgent::reading(said(&["fix the build", "and the tests"]));
+        bench.launcher.prepare(agent.clone());
+
+        bench
+            .supervisor
+            .start(SESSION, &command(), resumed())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            agent.seen(),
+            [Seen::Read("s-old".into()), Seen::Resume("s-old".into())]
+        );
+        let published = published(&mut bench);
+        assert_eq!(
+            published[..2],
+            history_of(&["fix the build", "and the tests"])
+        );
+        assert!(matches!(
+            &published[2],
+            SessionChange::Agent { event: AgentEvent::SessionStarted { session_id, .. } } if session_id == "s-old"
+        ));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_history_shows_before_the_agent_has_resumed() {
+        let mut bench = Bench::new();
+        let agent = FakeAgent::reading(said(&["fix the build"])).holding_resume();
+        bench.launcher.prepare(agent.clone());
+
+        let command = command();
+        let starting = bench.supervisor.start(SESSION, &command, resumed());
+        let watching = async {
+            let first = timeout(WAIT, bench.updates.recv()).await.unwrap().unwrap();
+            agent.finishes_resuming();
+            first.change
+        };
+        let (started, first) = tokio::join!(starting, watching);
+
+        started.unwrap();
+        assert_eq!([first], history_of(&["fix the build"])[..]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_history_that_cannot_be_read_is_replayed_instead() {
+        let mut bench = Bench::new();
+        let agent = FakeAgent::failing_to_read(said(&["fix the build"]));
+        bench.launcher.prepare(agent.clone());
+
+        bench
+            .supervisor
+            .start(SESSION, &command(), resumed())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            agent.seen(),
+            [Seen::Read("s-old".into()), Seen::Load("s-old".into())]
+        );
+        assert_eq!(published(&mut bench)[2..], history_of(&["fix the build"]));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_session_that_cannot_resume_is_loaded_without_showing_its_history_twice() {
+        let mut bench = Bench::new();
+        let agent = FakeAgent::refusing_resume(said(&["fix the build"]));
+        bench.launcher.prepare(agent.clone());
+
+        bench
+            .supervisor
+            .start(SESSION, &command(), resumed())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            agent.seen(),
+            [
+                Seen::Read("s-old".into()),
+                Seen::Resume("s-old".into()),
+                Seen::Load("s-old".into())
+            ]
+        );
+        let published = published(&mut bench);
+        assert_eq!(published[..1], history_of(&["fix the build"]));
+        assert_eq!(published.len(), 3);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_session_that_can_neither_resume_nor_load_does_not_open() {
+        let bench = Bench::new();
+        bench
+            .launcher
+            .prepare(FakeAgent::stuck_with(said(&["fix the build"])));
+
+        let started = bench.supervisor.start(SESSION, &command(), resumed()).await;
+
+        assert!(matches!(started, Err(StartError::Open { .. })));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_session_resumed_after_reading_its_history_keeps_talking() {
+        let mut bench = Bench::new();
+        let agent = FakeAgent::reading(said(&["fix the build"]));
+        agent.plays(vec![text("done"), Step::End(StopReason::EndTurn)]);
+        bench.launcher.prepare(agent.clone());
+        bench
+            .supervisor
+            .start(SESSION, &command(), resumed())
+            .await
+            .unwrap();
+        published(&mut bench);
+
+        bench.order(prompt("and now?"));
+
+        wait_until(|| agent.seen().contains(&Seen::Prompt("and now?".into()))).await;
+        loop {
+            if let SessionChange::Agent {
+                event: AgentEvent::AssistantText { text },
+            } = bench.next().await
+            {
+                assert_eq!(text, "done");
+                break;
+            }
+        }
     }
 
     #[derive(Debug)]

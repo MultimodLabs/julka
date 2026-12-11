@@ -19,4 +19,5 @@ Business logic of Julka. Does not depend on Tauri.
 
 - It sends one `user_message_chunk` per text block of a message. A pasted block (`<pasted_content id="…">…</pasted_content id="…">`) is never split; `[Request interrupted by user]` arrives as its own block.
 - When resuming, the history notifications are already queued when `load_session` answers. `SessionActor` replays them before reporting the session as open.
+- It advertises `_meta.sessionRead` and `sessionCapabilities.resume`. Julka then reads the history with `_session/read` (no Claude CLI needed, so it shows at once) and resumes with `session/resume`, which replays nothing. Without them, or if the read fails, it falls back to `session/load`.
 - Rate limits arrive in `usage_update` under `_meta["_claude/rateLimit"]`.
