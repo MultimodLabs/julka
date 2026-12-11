@@ -23,10 +23,11 @@
 
   const summary = $derived(workSummary(entries));
   const key = $derived(`work:${id}`);
+  const open = $derived(unfolded.isOpen(key, summary.asking));
 </script>
 
 <Collapsible.Root
-  open={unfolded.isOpen(key, summary.asking)}
+  {open}
   onOpenChange={(open: boolean) => unfolded.set(key, open)}
   class="group/work"
 >
@@ -40,8 +41,10 @@
     <ChevronRight class="size-3.5 transition-transform group-data-[state=open]/work:rotate-90" />
   </Collapsible.Trigger>
   <Collapsible.Content class="mt-1 flex flex-col gap-1.5">
-    {#each entries as entry (entry.id)}
-      <FeedEntry {entry} {unfolded} {onAllow} {onDeny} />
-    {/each}
+    {#if open}
+      {#each entries as entry (entry.id)}
+        <FeedEntry {entry} {unfolded} {onAllow} {onDeny} />
+      {/each}
+    {/if}
   </Collapsible.Content>
 </Collapsible.Root>

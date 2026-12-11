@@ -60,25 +60,33 @@
     </div>
   {/if}
   <Collapsible.Content class="mt-1.5 ml-1.5 flex flex-col gap-1.5 border-l pl-4">
-    <span class="font-mono text-xs text-muted-foreground">Input:</span>
-    <Code.Root
-      code={detail.code}
-      lang={detail.lang}
-      hideLines
-      class="text-xs [&_pre]:pr-10 [&_pre]:break-all [&_pre]:whitespace-pre-wrap"
-    >
-      <Code.CopyButton />
-    </Code.Root>
-    {#if result}
-      <span class="font-mono text-xs text-muted-foreground">Output:</span>
-      <pre
-        class={[
-          'max-h-80 overflow-auto font-mono text-xs break-all whitespace-pre-wrap',
-          result.isError ? 'text-destructive' : 'text-muted-foreground'
-        ]}>{toolOutputText(result.output)}</pre>
+    {#if open}
+      <span class="font-mono text-xs text-muted-foreground">Input:</span>
+      <Code.Root
+        code={detail.code}
+        lang={detail.lang}
+        hideLines
+        class="text-xs [&_pre]:pr-10 [&_pre]:break-all [&_pre]:whitespace-pre-wrap"
+      >
+        <Code.CopyButton />
+      </Code.Root>
+      {#if result}
+        <span class="font-mono text-xs text-muted-foreground">Output:</span>
+        <pre
+          class={[
+            'max-h-80 overflow-auto font-mono text-xs break-all whitespace-pre-wrap',
+            result.isError ? 'text-destructive' : 'text-muted-foreground'
+          ]}>{toolOutputText(result.output)}</pre>
+      {/if}
+      <Button
+        variant="outline"
+        size="xs"
+        class="w-full"
+        title="Fold"
+        onclick={() => onToggle(false)}
+      >
+        <ChevronUp />
+      </Button>
     {/if}
-    <Button variant="outline" size="xs" class="w-full" title="Fold" onclick={() => onToggle(false)}>
-      <ChevronUp />
-    </Button>
   </Collapsible.Content>
 </Collapsible.Root>
