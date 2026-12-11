@@ -1,4 +1,4 @@
-use julka_core::acp::Supervisor;
+use julka_core::acp::{Supervisor, WarmLauncher};
 use std::path::PathBuf;
 
 use julka_core::agent::{AgentLaunch, PastSession, RunningSession, SessionId, SessionOrder};
@@ -9,7 +9,7 @@ use tauri::State;
 
 use crate::adapter::AppClaude;
 
-pub type AppSupervisor = Supervisor<SystemProcessRunner>;
+pub type AppSupervisor = Supervisor<WarmLauncher<SystemProcessRunner>>;
 
 type Repository = Box<dyn ProjectRepository + Send + Sync>;
 

@@ -540,6 +540,10 @@ impl AgentHandle for FakeHandle {
         vec!["Not logged in".into()]
     }
 
+    fn has_exited(&mut self) -> bool {
+        self.log.lock().unwrap().stopped
+    }
+
     async fn stop(&mut self) -> io::Result<()> {
         let (delay, fails) = {
             let mut log = self.log.lock().unwrap();

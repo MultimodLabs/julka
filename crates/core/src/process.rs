@@ -21,6 +21,7 @@ pub struct CommandSpec {
 
 pub trait AgentHandle: Send + 'static {
     fn error_output(&self) -> Vec<String>;
+    fn has_exited(&mut self) -> bool;
     fn stop(&mut self) -> impl Future<Output = io::Result<()>> + Send;
 }
 
@@ -164,6 +165,10 @@ impl AgentHandle for ProcessTree {
             .collect()
     }
 
+    fn has_exited(&mut self) -> bool {
+        !matches!(self.child.try_wait(), Ok(None))
+    }
+
     async fn stop(&mut self) -> io::Result<()> {
         if self.stopped {
             return Ok(());
@@ -304,6 +309,21 @@ mod tests {
         };
 
         assert_eq!(first_line(&command).await, "claude-b");
+    }
+
+    #[tokio::test]
+    async fn a_program_that_ended_has_exited() {
+        let mut tree = started(&shell("exit 0"));
+
+        wait_until(|| tree.has_exited()).await;
+    }
+
+    #[tokio::test]
+    async fn a_running_program_has_not_exited() {
+        let mut tree = started(&spec("sleep", &["5"]));
+
+        assert!(!tree.has_exited());
+        tree.stop().await.unwrap();
     }
 
     #[tokio::test]

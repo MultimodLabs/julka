@@ -13,6 +13,12 @@ pub trait AgentLauncher: Send + Sync + 'static {
         &self,
         command: &CommandSpec,
     ) -> impl Future<Output = io::Result<(DynConnectTo<Client>, Self::Handle)>> + Send;
+
+    fn warm_up(&self, _command: &CommandSpec) {}
+
+    fn retire(&self) -> impl Future<Output = ()> + Send {
+        std::future::ready(())
+    }
 }
 
 impl AgentLauncher for SystemProcessRunner {

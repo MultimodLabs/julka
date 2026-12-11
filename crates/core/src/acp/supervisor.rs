@@ -92,11 +92,14 @@ impl<L: AgentLauncher> Supervisor<L> {
         self.sessions.running()
     }
 
+    pub fn warm_up(&self, command: &CommandSpec) {
+        self.launcher.warm_up(command);
+    }
+
     pub async fn shutdown(&self, grace: Duration) -> bool {
         self.sessions.close();
-        tokio::time::timeout(grace, self.sessions.until_empty())
-            .await
-            .is_ok()
+        let stopping = async { tokio::join!(self.launcher.retire(), self.sessions.until_empty()) };
+        tokio::time::timeout(grace, stopping).await.is_ok()
     }
 }
 
@@ -119,8 +122,8 @@ mod tests {
     use tokio::time::timeout;
 
     use super::*;
-    use crate::acp::PlainDialect;
     use crate::acp::fake::{FakeAgent, FakeLauncher, HandleLog, Seen, Step, options};
+    use crate::acp::{PlainDialect, WarmLauncher};
     use crate::agent::UserPrompt;
     use crate::agent::{
         AgentEvent, AgentState, FailureReason, PromptOutcome, RunningSession, SessionChange,
@@ -502,6 +505,54 @@ mod tests {
                 Err(UnknownSession(session))
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_session_started_after_warming_up_uses_the_agent_started_ahead() {
+        let launcher = Arc::new(FakeLauncher::default());
+        let log = launcher.prepare(FakeAgent::default());
+        let (supervisor, _updates) =
+            Supervisor::new(WarmLauncher::in_dir(launcher.clone(), "/spare"));
+
+        supervisor.warm_up(&command());
+        wait_until(|| log.lock().unwrap().launched.is_some()).await;
+        supervisor
+            .start(SESSION, &command(), setup())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            log.lock()
+                .unwrap()
+                .launched
+                .as_ref()
+                .map(|launched| launched.cwd.clone()),
+            Some("/spare".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn shutting_down_stops_the_agent_started_ahead() {
+        let launcher = Arc::new(FakeLauncher::default());
+        let log = launcher.prepare(FakeAgent::default());
+        let (supervisor, _updates) =
+            Supervisor::new(WarmLauncher::in_dir(launcher.clone(), "/spare"));
+        supervisor.warm_up(&command());
+        wait_until(|| log.lock().unwrap().launched.is_some()).await;
+
+        assert!(supervisor.shutdown(WAIT).await);
+
+        assert!(log.lock().unwrap().stopped);
+    }
+
+    #[tokio::test]
+    async fn warming_up_a_launcher_that_keeps_nothing_ahead_leaves_its_agent_for_the_session() {
+        let mut bench = Bench::new();
+        let agent = FakeAgent::default();
+
+        bench.supervisor.warm_up(&command());
+
+        bench.start(&agent).await;
     }
 
     #[tokio::test]
