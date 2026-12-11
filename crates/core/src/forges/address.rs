@@ -1,30 +1,53 @@
 const GITHUB_HOST: &str = "github.com";
+const GITHUB_HOSTS: [&str; 3] = [GITHUB_HOST, "www.github.com", "ssh.github.com"];
 const GITLAB_MARK: &str = "gitlab";
 
+#[cfg_attr(
+    feature = "bindings",
+    derive(serde::Serialize, specta::Type),
+    serde(rename_all = "lowercase")
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForgeKind {
     GitHub,
     GitLab,
 }
 
-impl ForgeKind {
-    fn serving(host: &str) -> Option<Self> {
-        if host == GITHUB_HOST {
-            Some(Self::GitHub)
-        } else if host.contains(GITLAB_MARK) {
-            Some(Self::GitLab)
-        } else {
-            None
-        }
-    }
-}
-
+#[cfg_attr(
+    feature = "bindings",
+    derive(serde::Serialize, specta::Type),
+    serde(rename_all = "camelCase")
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Forge {
     pub kind: ForgeKind,
     pub host: String,
 }
 
+impl Forge {
+    fn serving(host: &str) -> Option<Self> {
+        if GITHUB_HOSTS.contains(&host) {
+            Some(Self::at(ForgeKind::GitHub, GITHUB_HOST))
+        } else if host.contains(GITLAB_MARK) {
+            Some(Self::at(ForgeKind::GitLab, host))
+        } else {
+            None
+        }
+    }
+
+    fn at(kind: ForgeKind, host: &str) -> Self {
+        Self {
+            kind,
+            host: host.to_string(),
+        }
+    }
+}
+
+#[cfg_attr(
+    feature = "bindings",
+    derive(serde::Serialize, specta::Type),
+    serde(rename_all = "camelCase")
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForgeAddress {
     pub forge: Forge,
@@ -37,15 +60,9 @@ impl ForgeAddress {
     }
 
     pub(super) fn from_url(url: &gix::Url) -> Option<Self> {
-        let host = url.host()?;
+        let forge = Forge::serving(url.host()?)?;
         let path = project_path(&url.path.to_string())?;
-        Some(Self {
-            forge: Forge {
-                kind: ForgeKind::serving(host)?,
-                host: host.to_string(),
-            },
-            path,
-        })
+        Some(Self { forge, path })
     }
 }
 
@@ -131,6 +148,14 @@ mod tests {
     fn the_host_is_compared_without_case() {
         assert_eq!(
             ForgeAddress::from_remote("https://GitHub.com/Sylius/Sylius"),
+            address(ForgeKind::GitHub, "github.com", "Sylius/Sylius")
+        );
+    }
+
+    #[test]
+    fn github_s_other_hosts_point_to_github() {
+        assert_eq!(
+            ForgeAddress::from_remote("ssh://git@ssh.github.com:443/Sylius/Sylius.git"),
             address(ForgeKind::GitHub, "github.com", "Sylius/Sylius")
         );
     }

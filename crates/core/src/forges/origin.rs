@@ -12,7 +12,7 @@ pub struct GitOrigin;
 
 impl ForgeLocator for GitOrigin {
     fn locate(&self, project: &Path) -> Option<ForgeAddress> {
-        let repository = gix::open(project).ok()?;
+        let repository = gix::discover(project).ok()?;
         let origin = repository.find_remote(ORIGIN).ok()?;
         let url = origin.url(gix::remote::Direction::Fetch)?;
         ForgeAddress::from_url(url)
@@ -76,5 +76,15 @@ mod tests {
             GitOrigin.locate(project.path()),
             ForgeAddress::from_remote(SYLIUS)
         );
+    }
+
+    #[test]
+    fn a_folder_inside_a_project_is_located_on_its_forge() {
+        let project = repository();
+        git(project.path(), &["remote", "add", "origin", SYLIUS]);
+        let folder = project.path().join("src");
+        std::fs::create_dir(&folder).unwrap();
+
+        assert_eq!(GitOrigin.locate(&folder), ForgeAddress::from_remote(SYLIUS));
     }
 }
