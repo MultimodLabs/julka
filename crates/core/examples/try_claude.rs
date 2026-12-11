@@ -22,9 +22,13 @@ async fn main() -> ExitCode {
     };
     let launch = AgentLaunch::in_dir(project);
     let (supervisor, mut updates) = Supervisor::new(SystemProcessRunner::default());
-    let command = ClaudeAcp.command(&launch);
+    let command = ClaudeAcp::default().command(&launch);
     if let Err(error) = supervisor
-        .start(SESSION, &command, ClaudeAcp.session_setup(&launch))
+        .start(
+            SESSION,
+            &command,
+            ClaudeAcp::default().session_setup(&launch),
+        )
         .await
     {
         eprintln!("{error}");

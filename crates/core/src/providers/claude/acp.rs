@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use agent_client_protocol::v1::schema::Meta;
@@ -8,17 +9,43 @@ use crate::agent::AgentLaunch;
 use crate::process::CommandSpec;
 use crate::providers::AgentProfile;
 use crate::providers::claude::ClaudeDialect;
+use crate::providers::npm::NpmPackage;
 
-const ADAPTER: &str = "@agentclientprotocol/claude-agent-acp@0.116.0";
+pub const ADAPTER_PACKAGE: NpmPackage = NpmPackage {
+    name: "@agentclientprotocol/claude-agent-acp",
+    version: "0.116.0",
+};
 const ASK_BEFORE_ACTING: &str = "default";
 
-pub struct ClaudeAcp;
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClaudeAcp {
+    adapter: Option<PathBuf>,
+}
+
+impl ClaudeAcp {
+    pub fn installed(entry: impl Into<PathBuf>) -> Self {
+        Self {
+            adapter: Some(entry.into()),
+        }
+    }
+
+    fn program(&self) -> (String, Vec<String>) {
+        match &self.adapter {
+            Some(entry) => ("node".into(), vec![entry.display().to_string()]),
+            None => (
+                "npx".into(),
+                vec!["--yes".into(), ADAPTER_PACKAGE.to_string()],
+            ),
+        }
+    }
+}
 
 impl AgentProfile for ClaudeAcp {
     fn command(&self, launch: &AgentLaunch) -> CommandSpec {
+        let (program, args) = self.program();
         CommandSpec {
-            program: "npx".into(),
-            args: vec!["--yes".into(), ADAPTER.into()],
+            program,
+            args,
             env: launch
                 .account_home
                 .iter()
@@ -60,7 +87,7 @@ mod tests {
     #[test]
     fn claude_runs_through_the_pinned_acp_adapter_in_the_project() {
         assert_eq!(
-            ClaudeAcp.command(&launch()),
+            ClaudeAcp::default().command(&launch()),
             CommandSpec {
                 program: "npx".into(),
                 args: vec![
@@ -74,6 +101,29 @@ mod tests {
     }
 
     #[test]
+    fn an_installed_adapter_runs_straight_with_node() {
+        let claude = ClaudeAcp::installed("/data/adapter/dist/index.js");
+
+        assert_eq!(
+            claude.command(&launch()),
+            CommandSpec {
+                program: "node".into(),
+                args: vec!["/data/adapter/dist/index.js".into()],
+                env: vec![],
+                cwd: "/repo".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn the_adapter_package_is_the_pinned_one() {
+        assert_eq!(
+            ADAPTER_PACKAGE.to_string(),
+            "@agentclientprotocol/claude-agent-acp@0.116.0"
+        );
+    }
+
+    #[test]
     fn an_account_runs_claude_with_its_own_configuration() {
         let launch = AgentLaunch {
             account_home: Some(PathBuf::from("/accounts/work")),
@@ -81,7 +131,7 @@ mod tests {
         };
 
         assert_eq!(
-            ClaudeAcp.command(&launch).env,
+            ClaudeAcp::default().command(&launch).env,
             [("CLAUDE_CONFIG_DIR".into(), "/accounts/work".into())]
         );
     }
@@ -94,7 +144,7 @@ mod tests {
             ..launch()
         };
 
-        let setup = ClaudeAcp.session_setup(&launch);
+        let setup = ClaudeAcp::default().session_setup(&launch);
 
         assert_eq!(setup.cwd, PathBuf::from("/repo"));
         assert_eq!(setup.resume.as_deref(), Some("earlier"));
