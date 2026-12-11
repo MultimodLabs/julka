@@ -8,6 +8,7 @@ pub trait ForgeLocator {
     fn locate(&self, project: &Path) -> Option<ForgeAddress>;
 }
 
+#[derive(Clone)]
 pub struct GitOrigin;
 
 impl ForgeLocator for GitOrigin {
