@@ -16,8 +16,8 @@ export const tauriBackend: Backend = {
   async orderSession(session, order) {
     await asError(commands.orderSession(session, order));
   },
-  onSessionUpdate(listener) {
-    return events.sessionUpdated.listen(({ payload }) => listener(payload));
+  onSessionUpdates(listener) {
+    return events.sessionsUpdated.listen(({ payload }) => listener(payload));
   }
 };
 

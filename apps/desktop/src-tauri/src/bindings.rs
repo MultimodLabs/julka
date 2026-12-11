@@ -2,7 +2,7 @@ use specta_typescript::Typescript;
 use tauri_specta::{Builder, collect_commands, collect_events};
 
 use crate::commands;
-use crate::events::SessionUpdated;
+use crate::events::SessionsUpdated;
 use crate::lifecycle::{self, QuitRequested};
 
 pub const BINDINGS_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/lib/bindings.ts");
@@ -19,7 +19,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::remove_project,
             lifecycle::quit
         ])
-        .events(collect_events![SessionUpdated, QuitRequested])
+        .events(collect_events![SessionsUpdated, QuitRequested])
         .disable_serde_phases()
 }
 
