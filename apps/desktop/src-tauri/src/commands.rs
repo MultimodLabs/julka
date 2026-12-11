@@ -2,7 +2,10 @@ use julka_core::acp::{Supervisor, WarmLauncher};
 use std::path::{Path, PathBuf};
 
 use julka_core::agent::{AgentLaunch, PastSession, RunningSession, SessionId, SessionOrder};
-use julka_core::forges::{ForgeAddress, ForgeLocator, GitOrigin};
+use julka_core::forges::{
+    ForgeAddress, ForgeLocator, GitHubConnector, GitOrigin, ProjectForge, PullRequest, Ticket,
+    TokenCommand,
+};
 use julka_core::process::SystemProcessRunner;
 use julka_core::projects::{GitWorktrees, Project, ProjectRepository, Worktree, WorktreeSource};
 use julka_core::providers::AgentProfile;
@@ -11,6 +14,8 @@ use tauri::State;
 use crate::adapter::AppClaude;
 
 pub type AppSupervisor = Supervisor<WarmLauncher<SystemProcessRunner>>;
+
+pub type AppForge = ProjectForge<GitOrigin, GitHubConnector<TokenCommand>>;
 
 type Repository = Box<dyn ProjectRepository + Send + Sync>;
 
@@ -134,6 +139,30 @@ pub fn remove_project(projects: State<'_, AppProjects>, path: String) -> Result<
 #[specta::specta]
 pub async fn project_forge(path: String) -> Result<Option<ForgeAddress>, String> {
     tauri::async_runtime::spawn_blocking(move || GitOrigin.locate(Path::new(&path)))
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn forge_tickets(
+    forge: State<'_, AppForge>,
+    path: String,
+) -> Result<Vec<Ticket>, String> {
+    forge
+        .tickets(Path::new(&path))
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn forge_pull_requests(
+    forge: State<'_, AppForge>,
+    path: String,
+) -> Result<Vec<PullRequest>, String> {
+    forge
+        .pull_requests(Path::new(&path))
         .await
         .map_err(|error| error.to_string())
 }

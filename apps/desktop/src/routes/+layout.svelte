@@ -3,6 +3,8 @@
   import { onMount, type Snippet } from 'svelte';
   import {
     tauriBackend,
+    tauriBrowser,
+    tauriForgeLists,
     tauriFolders,
     tauriForges,
     tauriLifecycle,
@@ -10,7 +12,14 @@
   } from '#lib/backend/tauri-backend.js';
   import QuitDialog from '#lib/components/QuitDialog.svelte';
   import { Quitting } from '#lib/sessions/quitting.svelte.js';
-  import { provideFolders, provideForges, provideWorkspace } from '#lib/context.js';
+  import {
+    provideBrowser,
+    provideFolders,
+    provideForges,
+    provideLists,
+    provideWorkspace
+  } from '#lib/context.js';
+  import { ProjectLists } from '#lib/forges/project-lists.svelte.js';
   import { ProjectForges } from '#lib/forges/project-forges.svelte.js';
   import { SessionRegistry } from '#lib/sessions/registry.svelte.js';
   import { Workspace } from '#lib/workspace/workspace.svelte.js';
@@ -23,6 +32,8 @@
   provideWorkspace(workspace);
   provideFolders(tauriFolders);
   provideForges(new ProjectForges(tauriForges));
+  provideLists(new ProjectLists(tauriForgeLists));
+  provideBrowser(tauriBrowser);
   const quitting = new Quitting(registry, tauriLifecycle);
 
   let startupFailure = $state<string | null>(null);

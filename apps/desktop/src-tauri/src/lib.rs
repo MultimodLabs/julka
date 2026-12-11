@@ -7,6 +7,7 @@ mod inspection;
 mod lifecycle;
 
 use julka_core::acp::{Supervisor, WarmLauncher};
+use julka_core::forges::{GitHubConnector, GitOrigin, ProjectForge, TokenCommand};
 use julka_core::process::SystemProcessRunner;
 use std::error::Error;
 
@@ -21,7 +22,9 @@ pub fn run() {
     if let Err(error) = builder.export(bindings::typescript(), bindings::BINDINGS_PATH) {
         eprintln!("TypeScript bindings were not exported: {error}");
     }
-    let app = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init());
     #[cfg(feature = "mcp-bridge")]
     let app = inspection::with_bridge(app);
     app.invoke_handler(builder.invoke_handler())
@@ -38,6 +41,10 @@ pub fn run() {
             adapter::install_adapter(app.handle().clone());
             let projects = open_projects(app).map_err(|error| error.to_string());
             app.manage(commands::AppProjects::new(projects));
+            app.manage::<commands::AppForge>(ProjectForge::new(
+                GitOrigin,
+                GitHubConnector::new(TokenCommand::gh()),
+            ));
             tauri::async_runtime::spawn(events::publish_updates(app.handle().clone(), updates));
             #[cfg(target_os = "macos")]
             lifecycle::ask_before_quitting_from_the_menu(app)?;
