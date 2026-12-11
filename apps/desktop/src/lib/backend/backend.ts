@@ -17,7 +17,7 @@ export interface Backend {
   runningSessions(): Promise<RunningSession[]>;
   listSessions(workingDir: string): Promise<ProjectHistory>;
   orderSession(session: SessionId, order: SessionOrder): Promise<void>;
-  onSessionUpdate(listener: (update: SessionUpdate) => void): Promise<() => void>;
+  onSessionUpdates(listener: (updates: SessionUpdate[]) => void): Promise<() => void>;
 }
 
 export interface Folders {

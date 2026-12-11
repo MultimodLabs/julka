@@ -44,6 +44,39 @@ describe('session registry', () => {
     expect(registry.sessions.get(1)).toBe(session);
   });
 
+  it('routes the updates of a batch to their sessions in order', async () => {
+    const { backend, registry } = setup();
+    await registry.connect();
+    const first = await start(registry, '/a');
+    const second = await start(registry, '/b');
+
+    backend.publish(
+      {
+        session: 1,
+        seq: 1,
+        change: { type: 'agent', event: { type: 'assistant_text', text: 'a' } }
+      },
+      {
+        session: 2,
+        seq: 1,
+        change: { type: 'agent', event: { type: 'assistant_text', text: 'x' } }
+      },
+      {
+        session: 1,
+        seq: 2,
+        change: { type: 'agent', event: { type: 'assistant_text', text: 'b' } }
+      },
+      {
+        session: 1,
+        seq: 2,
+        change: { type: 'agent', event: { type: 'assistant_text', text: 'c' } }
+      }
+    );
+
+    expect(first.conversation.entries).toMatchObject([{ kind: 'text', text: 'ab' }]);
+    expect(second.conversation.entries).toMatchObject([{ kind: 'text', text: 'x' }]);
+  });
+
   it('routes each update to its own session', async () => {
     const { backend, registry } = setup();
     await registry.connect();

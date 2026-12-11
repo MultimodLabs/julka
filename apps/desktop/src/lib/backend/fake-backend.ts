@@ -16,7 +16,7 @@ export class FakeBackend implements Backend {
   listed: string[] = [];
   orders: { session: SessionId; order: SessionOrder }[] = [];
   failure: string | null = null;
-  private listener: ((update: SessionUpdate) => void) | null = null;
+  private listener: ((updates: SessionUpdate[]) => void) | null = null;
 
   projects: string[] = [];
   running: RunningSession[] = [];
@@ -48,7 +48,7 @@ export class FakeBackend implements Backend {
     return this.settle();
   }
 
-  onSessionUpdate(listener: (update: SessionUpdate) => void): Promise<() => void> {
+  onSessionUpdates(listener: (updates: SessionUpdate[]) => void): Promise<() => void> {
     this.listener = listener;
     return Promise.resolve(() => {
       this.listener = null;
@@ -59,8 +59,8 @@ export class FakeBackend implements Backend {
     return Promise.resolve(this.running);
   }
 
-  publish(update: Omit<SessionUpdate, 'seq'> & { seq?: number }): void {
-    this.listener?.({ seq: 0, ...update });
+  publish(...updates: (Omit<SessionUpdate, 'seq'> & { seq?: number })[]): void {
+    this.listener?.(updates.map((update) => ({ seq: 0, ...update })));
   }
 
   private settle(): Promise<void> {

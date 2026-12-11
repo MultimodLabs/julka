@@ -29,7 +29,9 @@ export class SessionRegistry {
   ) {}
 
   connect(): Promise<() => void> {
-    return this.backend.onSessionUpdate((update) => this.route(update));
+    return this.backend.onSessionUpdates((updates) =>
+      updates.forEach((update) => this.route(update))
+    );
   }
 
   create(workingDir: string, resumed: PastSession | null = null, project = workingDir): Session {

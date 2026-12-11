@@ -19,7 +19,7 @@ export const commands = {
 /** Events */
 export const events = {
 	quitRequested: makeEvent<QuitRequested, QuitRequested>("quit-requested"),
-	sessionUpdated: makeEvent<SessionUpdated, SessionUpdated>("session-updated"),
+	sessionsUpdated: makeEvent<SessionsUpdated, SessionsUpdated>("sessions-updated"),
 };
 
 /* Types */
@@ -94,7 +94,7 @@ export type SessionUpdate = {
 	change: SessionChange,
 };
 
-export type SessionUpdated = SessionUpdate;
+export type SessionsUpdated = SessionUpdate[];
 
 export type Worktree = {
 	path: string,
