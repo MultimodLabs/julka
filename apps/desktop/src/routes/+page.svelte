@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import ProjectTabs from '#lib/components/forges/ProjectTabs.svelte';
   import * as Alert from '#lib/components/ui/alert/index.js';
   import * as Empty from '#lib/components/ui/empty/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
@@ -7,7 +9,7 @@
   import ProjectSessions from '#lib/components/projects/ProjectSessions.svelte';
   import ProjectView from '#lib/components/projects/ProjectView.svelte';
   import type { SessionId } from '#lib/bindings.js';
-  import { useFolders, useForges, useWorkspace } from '#lib/context.js';
+  import { useBrowser, useFolders, useForges, useLists, useWorkspace } from '#lib/context.js';
   import * as Resizable from '#lib/components/ui/resizable/index.js';
   import { matching, showsSessions } from '#lib/workspace/search.js';
   import { currentPlatform, togglesSidebar } from '#lib/layout/shortcuts.js';
@@ -17,6 +19,8 @@
   const workspace = useWorkspace();
   const folders = useFolders();
   const forges = useForges();
+  const lists = useLists();
+  const browser = useBrowser();
 
   let failure = $state<string | null>(null);
   let query = $state('');
@@ -55,10 +59,18 @@
   }
 
   $effect(() => {
-    if (workspace.current) {
-      void forges.locate(workspace.current.path);
+    const project = workspace.current?.path;
+    if (project) {
+      untrack(() => {
+        void forges.locate(project);
+        void lists.revisit(project);
+      });
     }
   });
+
+  function openInBrowser(url: string) {
+    void attempt(() => browser.open(url));
+  }
 
   $effect(() => {
     if (searching) {
@@ -191,17 +203,32 @@
           />
         {/key}
       {:else if workspace.current}
-        {#key workspace.currentSession?.id ?? workspace.current.path}
+        {@const project = workspace.current}
+        {@const forge = forges.of(project.path) ?? null}
+        {#snippet projectView()}
           <ProjectView
-            project={workspace.current}
-            displayPath={workspace.displayPath(workspace.current.path)}
-            forge={forges.of(workspace.current.path) ?? null}
+            {project}
+            displayPath={workspace.displayPath(project.path)}
+            {forge}
             session={workspace.currentSession}
             launching={workspace.startingInView}
             onStart={async () => {
               await workspace.startClaude();
             }}
           />
+        {/snippet}
+        {#key workspace.currentSession?.id ?? project.path}
+          {#if forge && !workspace.currentSession}
+            <ProjectTabs
+              project={project.path}
+              {forge}
+              {lists}
+              onOpen={openInBrowser}
+              home={projectView}
+            />
+          {:else}
+            {@render projectView()}
+          {/if}
         {/key}
       {:else}
         <Empty.Root>

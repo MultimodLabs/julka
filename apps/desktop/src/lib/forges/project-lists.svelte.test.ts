@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import { FakeForgeLists } from '#lib/backend/fake-forge-lists.js';
+import { ProjectLists } from './project-lists.svelte.js';
+
+const ticket = (number: number) => ({
+  number,
+  title: `Ticket ${number}`,
+  author: 'eberhault',
+  openedAt: '2026-12-03T16:15:58Z',
+  url: `https://github.com/Sylius/Sylius/issues/${number}`
+});
+
+const pull = (number: number) => ({
+  ...ticket(number),
+  url: `https://github.com/Sylius/Sylius/pull/${number}`
+});
+
+function setup() {
+  const backend = new FakeForgeLists();
+  return { backend, lists: new ProjectLists(backend) };
+}
+
+describe('project lists', () => {
+  it('shows the home tab of a project first', () => {
+    const { lists } = setup();
+
+    expect(lists.tabOf('/code/sylius')).toBe('home');
+  });
+
+  it('loads the tickets when their tab opens', async () => {
+    const { backend, lists } = setup();
+    backend.tickets_ = [ticket(1)];
+
+    await lists.show('/code/sylius', 'tickets');
+
+    expect(lists.tabOf('/code/sylius')).toBe('tickets');
+    expect(lists.ticketsOf('/code/sylius')).toEqual({
+      items: [ticket(1)],
+      failure: null,
+      loading: false
+    });
+  });
+
+  it('loads the pull requests when their tab opens', async () => {
+    const { backend, lists } = setup();
+    backend.pullRequests_ = [pull(2)];
+
+    await lists.show('/code/sylius', 'pullRequests');
+
+    expect(lists.pullRequestsOf('/code/sylius').items).toEqual([pull(2)]);
+  });
+
+  it('loads nothing for the home tab', async () => {
+    const { backend, lists } = setup();
+
+    await lists.show('/code/sylius', 'home');
+
+    expect(backend.asked).toEqual([]);
+  });
+
+  it('keeps the last list on screen while it loads again', async () => {
+    const { backend, lists } = setup();
+    backend.tickets_ = [ticket(1)];
+    await lists.show('/code/sylius', 'tickets');
+    const release = backend.hold();
+
+    const loading = lists.show('/code/sylius', 'tickets');
+
+    expect(lists.ticketsOf('/code/sylius')).toEqual({
+      items: [ticket(1)],
+      failure: null,
+      loading: true
+    });
+    release();
+    await loading;
+  });
+
+  it('says why a list could not load', async () => {
+    const { backend, lists } = setup();
+    backend.failure = 'gitlab.acseo.co is not supported yet';
+
+    await lists.show('/code/amp', 'tickets');
+
+    expect(lists.ticketsOf('/code/amp')).toEqual({
+      items: null,
+      failure: 'gitlab.acseo.co is not supported yet',
+      loading: false
+    });
+  });
+
+  it('keeps the latest answer when an older one arrives last', async () => {
+    const { backend, lists } = setup();
+    const release = backend.hold();
+    const older = lists.show('/code/sylius', 'tickets');
+    backend.tickets_ = [ticket(2)];
+    await lists.show('/code/sylius', 'tickets');
+
+    release();
+    await older;
+
+    expect(lists.ticketsOf('/code/sylius').items).toEqual([ticket(2)]);
+  });
+
+  it('remembers the tab of each project', async () => {
+    const { lists } = setup();
+
+    await lists.show('/code/sylius', 'pullRequests');
+
+    expect([lists.tabOf('/code/sylius'), lists.tabOf('/code/amp')]).toEqual([
+      'pullRequests',
+      'home'
+    ]);
+  });
+
+  it('reloads the open tab when the project is shown again', async () => {
+    const { backend, lists } = setup();
+    await lists.show('/code/sylius', 'tickets');
+    backend.tickets_ = [ticket(3)];
+
+    await lists.revisit('/code/sylius');
+
+    expect(lists.ticketsOf('/code/sylius').items).toEqual([ticket(3)]);
+  });
+
+  it('keeps the list on screen when a reload fails', async () => {
+    const { backend, lists } = setup();
+    backend.tickets_ = [ticket(1)];
+    await lists.show('/code/sylius', 'tickets');
+    backend.failure = 'the forge did not answer: timeout';
+
+    await lists.show('/code/sylius', 'tickets');
+
+    expect(lists.ticketsOf('/code/sylius')).toEqual({
+      items: [ticket(1)],
+      failure: 'the forge did not answer: timeout',
+      loading: false
+    });
+  });
+});

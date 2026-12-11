@@ -14,6 +14,8 @@ export const commands = {
 	addProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("add_project", { path }, options),
 	removeProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_project", { path }, options),
 	projectForge: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ForgeAddress | null>("project_forge", { path }, options),
+	forgeTickets: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Ticket[]>("forge_tickets", { path }, options),
+	forgePullRequests: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<PullRequest[]>("forge_pull_requests", { path }, options),
 	quit: (options?: InvokeOptions) => __TAURI_INVOKE<null>("quit", undefined, options),
 };
 
@@ -73,6 +75,14 @@ export type ProjectHistory = {
 
 export type PromptOutcome = { type: "completed" } | { type: "cancelled" } | { type: "failed"; reason: FailureReason; message: string | null };
 
+export type PullRequest = {
+	number: number,
+	title: string,
+	author: string,
+	openedAt: string,
+	url: string,
+};
+
 export type QuitRequested = null;
 
 export type QuotaPeriod = { type: "five_hours" } | { type: "seven_days" } | { type: "other"; detail: string };
@@ -108,6 +118,14 @@ export type SessionUpdate = {
 };
 
 export type SessionsUpdated = SessionUpdate[];
+
+export type Ticket = {
+	number: number,
+	title: string,
+	author: string,
+	openedAt: string,
+	url: string,
+};
 
 export type Worktree = {
 	path: string,

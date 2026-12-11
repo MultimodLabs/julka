@@ -1,7 +1,16 @@
 import { homeDir } from '@tauri-apps/api/path';
 import { open } from '@tauri-apps/plugin-dialog';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { commands, events } from '#lib/bindings.js';
-import type { AppLifecycle, Backend, Folders, ForgeLocator, ProjectStore } from './backend.js';
+import type {
+  AppLifecycle,
+  Backend,
+  Browser,
+  Folders,
+  ForgeLists,
+  ForgeLocator,
+  ProjectStore
+} from './backend.js';
 
 export const tauriBackend: Backend = {
   async startSession(session, project, workingDir, resume) {
@@ -36,6 +45,21 @@ export const tauriProjects: ProjectStore = {
 export const tauriForges: ForgeLocator = {
   locate(project) {
     return asError(commands.projectForge(project));
+  }
+};
+
+export const tauriForgeLists: ForgeLists = {
+  tickets(project) {
+    return asError(commands.forgeTickets(project));
+  },
+  pullRequests(project) {
+    return asError(commands.forgePullRequests(project));
+  }
+};
+
+export const tauriBrowser: Browser = {
+  open(url) {
+    return openUrl(url);
   }
 };
 

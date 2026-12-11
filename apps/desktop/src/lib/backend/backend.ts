@@ -1,5 +1,7 @@
 import type {
   ForgeAddress,
+  PullRequest,
+  Ticket,
   ProjectHistory,
   Project,
   RunningSession,
@@ -34,6 +36,15 @@ export interface ProjectStore {
 
 export interface ForgeLocator {
   locate(project: string): Promise<ForgeAddress | null>;
+}
+
+export interface ForgeLists {
+  tickets(project: string): Promise<Ticket[]>;
+  pullRequests(project: string): Promise<PullRequest[]>;
+}
+
+export interface Browser {
+  open(url: string): Promise<void>;
 }
 
 export interface AppLifecycle {
