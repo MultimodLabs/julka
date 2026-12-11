@@ -4,7 +4,7 @@ Business logic of Julka. Does not depend on Tauri.
 
 ## Conventions
 
-- Dependencies point one way: `agent/` (the domain) depends on nothing else in the crate, `acp/` (the protocol) on `agent/` only, `providers/<agent>/` on both.
+- Dependencies point one way: `agent/` (the domain) depends on nothing else in the crate, `acp/` (the protocol) on `agent/` only, `providers/<agent>/` on both. `forges/` (GitHub, GitLab) depends on nothing else in the crate, and its git and API libraries stay behind its own types.
 - `acp/` and `agent/` never name a provider. A `_claude/…` key, a Claude marker or a Claude mode id belongs in `providers/claude/`.
 - Adding an agent means a profile (`AgentProfile`) and a dialect (`Dialect`) in `providers/<agent>/`. If that forces a change in `acp/` or `agent/`, generalise it there first.
 - `AgentEvent`, `SessionChange` and `SessionUpdate` are the contract with the UI. Never add a variant or field nobody produces or reads.

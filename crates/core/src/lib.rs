@@ -1,5 +1,6 @@
 pub mod acp;
 pub mod agent;
+pub mod forges;
 pub mod process;
 pub mod projects;
 pub mod providers;
