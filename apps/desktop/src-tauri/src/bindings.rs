@@ -17,6 +17,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::list_projects,
             commands::add_project,
             commands::remove_project,
+            commands::project_forge,
             lifecycle::quit
         ])
         .events(collect_events![SessionsUpdated, QuitRequested])

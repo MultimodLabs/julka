@@ -1,4 +1,5 @@
 import type {
+  ForgeAddress,
   ProjectHistory,
   Project,
   RunningSession,
@@ -29,6 +30,10 @@ export interface ProjectStore {
   list(): Promise<Project[]>;
   add(path: string): Promise<Project>;
   remove(path: string): Promise<void>;
+}
+
+export interface ForgeLocator {
+  locate(project: string): Promise<ForgeAddress | null>;
 }
 
 export interface AppLifecycle {

@@ -1,7 +1,8 @@
 use julka_core::acp::{Supervisor, WarmLauncher};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use julka_core::agent::{AgentLaunch, PastSession, RunningSession, SessionId, SessionOrder};
+use julka_core::forges::{ForgeAddress, ForgeLocator, GitOrigin};
 use julka_core::process::SystemProcessRunner;
 use julka_core::projects::{GitWorktrees, Project, ProjectRepository, Worktree, WorktreeSource};
 use julka_core::providers::AgentProfile;
@@ -126,5 +127,13 @@ pub fn remove_project(projects: State<'_, AppProjects>, path: String) -> Result<
     projects
         .repository()?
         .remove(&path)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn project_forge(path: String) -> Result<Option<ForgeAddress>, String> {
+    tauri::async_runtime::spawn_blocking(move || GitOrigin.locate(Path::new(&path)))
+        .await
         .map_err(|error| error.to_string())
 }
