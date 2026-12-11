@@ -7,7 +7,7 @@
   import ProjectSessions from '#lib/components/projects/ProjectSessions.svelte';
   import ProjectView from '#lib/components/projects/ProjectView.svelte';
   import type { SessionId } from '#lib/bindings.js';
-  import { useFolders, useWorkspace } from '#lib/context.js';
+  import { useFolders, useForges, useWorkspace } from '#lib/context.js';
   import * as Resizable from '#lib/components/ui/resizable/index.js';
   import { matching, showsSessions } from '#lib/workspace/search.js';
   import { currentPlatform, togglesSidebar } from '#lib/layout/shortcuts.js';
@@ -16,6 +16,7 @@
 
   const workspace = useWorkspace();
   const folders = useFolders();
+  const forges = useForges();
 
   let failure = $state<string | null>(null);
   let query = $state('');
@@ -52,6 +53,12 @@
   function visibleGroups(path: string) {
     return matching(workspace.groupsOf(path, searching), query);
   }
+
+  $effect(() => {
+    if (workspace.current) {
+      void forges.locate(workspace.current.path);
+    }
+  });
 
   $effect(() => {
     if (searching) {
@@ -188,6 +195,7 @@
           <ProjectView
             project={workspace.current}
             displayPath={workspace.displayPath(workspace.current.path)}
+            forge={forges.of(workspace.current.path) ?? null}
             session={workspace.currentSession}
             launching={workspace.startingInView}
             onStart={async () => {

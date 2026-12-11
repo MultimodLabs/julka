@@ -5,17 +5,20 @@
   import { Button } from '#lib/components/ui/button/index.js';
   import SessionView from '#lib/components/session/SessionView.svelte';
   import type { Session } from '#lib/sessions/session.svelte.js';
-  import type { Project } from '#lib/bindings.js';
+  import { forgeLabel } from '#lib/forges/label.js';
+  import type { ForgeAddress, Project } from '#lib/bindings.js';
 
   let {
     project,
     displayPath,
+    forge,
     session,
     launching,
     onStart
   }: {
     project: Project;
     displayPath: string;
+    forge: ForgeAddress | null;
     session: Session | null;
     launching: boolean;
     onStart: () => Promise<void>;
@@ -44,6 +47,9 @@
     <Empty.Header>
       <Empty.Title>{project.name}</Empty.Title>
       <Empty.Description>{displayPath}</Empty.Description>
+      {#if forge}
+        <Empty.Description>{forgeLabel(forge)}</Empty.Description>
+      {/if}
     </Empty.Header>
     <Empty.Content>
       {#if launching || starting}

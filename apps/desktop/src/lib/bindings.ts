@@ -13,6 +13,7 @@ export const commands = {
 	listProjects: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("list_projects", undefined, options),
 	addProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("add_project", { path }, options),
 	removeProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_project", { path }, options),
+	projectForge: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ForgeAddress | null>("project_forge", { path }, options),
 	quit: (options?: InvokeOptions) => __TAURI_INVOKE<null>("quit", undefined, options),
 };
 
@@ -30,6 +31,18 @@ export type AgentState = "working" | "waiting_for_user" | "idle";
 export type DecodeError = { type: "invalid_json"; reason: string; lineStart: string };
 
 export type FailureReason = { type: "max_turns" } | { type: "execution" } | { type: "api" } | { type: "other"; detail: string };
+
+export type Forge = {
+	kind: ForgeKind,
+	host: string,
+};
+
+export type ForgeAddress = {
+	forge: Forge,
+	path: string,
+};
+
+export type ForgeKind = "github" | "gitlab";
 
 export type ModelChoice = {
 	id: string,
