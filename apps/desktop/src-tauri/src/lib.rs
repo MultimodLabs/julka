@@ -6,7 +6,7 @@ mod events;
 mod inspection;
 mod lifecycle;
 
-use julka_core::acp::Supervisor;
+use julka_core::acp::{Supervisor, WarmLauncher};
 use julka_core::process::SystemProcessRunner;
 use std::error::Error;
 
@@ -31,7 +31,8 @@ pub fn run() {
             #[cfg(feature = "mcp-bridge")]
             inspection::allow_bridge(app)?;
             builder.mount_events(app);
-            let (supervisor, updates) = Supervisor::new(SystemProcessRunner::default());
+            let (supervisor, updates) =
+                Supervisor::new(WarmLauncher::new(SystemProcessRunner::default()));
             app.manage::<commands::AppSupervisor>(supervisor);
             app.manage(adapter::AppClaude::default());
             adapter::install_adapter(app.handle().clone());
