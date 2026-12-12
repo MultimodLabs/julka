@@ -11,6 +11,7 @@ Business logic of Julka. Does not depend on Tauri.
 - The core owns running sessions. Every published change is numbered (`seq`) and kept in the session's journal; orders the agent accepted are journaled as `SessionChange::Ordered` without being published. The UI must be able to reload at any time and rebuild every session from `Supervisor::running()`.
 - Every spawned process answers "what if Julka quits now": `Supervisor::shutdown` stops it, and it lives in a process tree (group on Unix, job object on Windows).
 - Paths stay `PathBuf` inside the core.
+- Git reads go through `gix`. Git writes (fetch, adding or removing a worktree, saving its state) go through the `git` CLI: `gix` cannot remove a worktree or stash, and fetching must reuse the user's credentials.
 - Tests go through the public API with the fake ACP agent (`acp/fake.rs`). One behaviour per test. No bare sleeps: wait on a condition (`wait_until`). Temporary files through `tempfile`.
 - Every quirk of a real agent gets a sanitised capture in `tests/fixtures/` and a test that reads it.
 - Errors are typed enums with `Display`, never `String`.
