@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import ProjectTabs from '#lib/components/forges/ProjectTabs.svelte';
+  import { visit } from '#lib/forges/visit.js';
   import * as Alert from '#lib/components/ui/alert/index.js';
   import * as Empty from '#lib/components/ui/empty/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
@@ -62,8 +63,7 @@
     const project = workspace.current?.path;
     if (project) {
       untrack(() => {
-        void forges.locate(project);
-        void lists.revisit(project);
+        void visit(project, forges, lists);
       });
     }
   });
