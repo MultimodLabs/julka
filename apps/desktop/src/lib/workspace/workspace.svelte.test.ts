@@ -927,6 +927,48 @@ describe('workspace', () => {
     expect(workspace.groupsOf('/code/julka').map((group) => group.folder)).toContain(created.path);
   });
 
+  it('returns to the open session of a worktree instead of starting another', async () => {
+    const { backend, workspace } = setup();
+    await workspace.addProject('/code/julka');
+    await settled();
+    const created = { path: '/code/worktrees/julka/fix-1-x', branch: 'fix/#1-x', main: false };
+    backend.worktrees = [created];
+    const first = await workspace.startClaudeInNew('/code/julka', created);
+    workspace.select('/code/julka');
+
+    const shown = await workspace.openOrStartIn('/code/julka', created);
+
+    expect([shown, workspace.currentSession, backend.started.length]).toEqual([null, first, 1]);
+  });
+
+  it('starts another session in a worktree whose session has ended', async () => {
+    const { backend, registry, workspace } = setup();
+    await registry.connect();
+    await workspace.addProject('/code/julka');
+    await settled();
+    const created = { path: '/code/worktrees/julka/fix-1-x', branch: 'fix/#1-x', main: false };
+    backend.worktrees = [created];
+    const first = await workspace.startClaudeInNew('/code/julka', created);
+    backend.publish({ session: first.id, change: { type: 'ended', errorOutput: [] } });
+    await settled();
+
+    await workspace.openOrStartIn('/code/julka', created);
+
+    expect(backend.started.length).toBe(2);
+  });
+
+  it('starts a session in a worktree where none is open', async () => {
+    const { backend, workspace } = setup();
+    await workspace.addProject('/code/julka');
+    await settled();
+    const created = { path: '/code/worktrees/julka/fix-1-x', branch: 'fix/#1-x', main: false };
+    backend.worktrees = [created];
+
+    const started = await workspace.openOrStartIn('/code/julka', created);
+
+    expect([started === workspace.currentSession, backend.started.length]).toEqual([true, 1]);
+  });
+
   it('starts a session in a worktree it just created even when the history cannot load', async () => {
     const { backend, workspace } = setup();
     await workspace.addProject('/code/julka');

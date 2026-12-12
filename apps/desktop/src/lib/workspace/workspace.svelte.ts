@@ -260,6 +260,18 @@ export class Workspace {
       : this.resume(project.path, this.pastSession(project.path, resume));
   }
 
+  async openOrStartIn(path: string, worktree: Worktree): Promise<Session | null> {
+    const open = this.sessionsOf(path).find(
+      (session) =>
+        samePath(session.workingDir, worktree.path) && session.conversation.outcome === 'running'
+    );
+    if (open === undefined) {
+      return this.startClaudeInNew(path, worktree);
+    }
+    this.openSession(open.id);
+    return null;
+  }
+
   startClaudeInNew(path: string, worktree: Worktree): Promise<Session> {
     this.history.remember(path, worktree);
     void this.history.refresh(path);

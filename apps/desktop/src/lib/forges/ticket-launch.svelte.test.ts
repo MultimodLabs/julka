@@ -16,6 +16,7 @@ function setup() {
   const failures: string[] = [];
   const opened: string[] = [];
   const reloading = { forever: false };
+  const shown = { already: false };
   let waiting: Promise<void> | null = null;
   const launch = new TicketLaunch(
     worktrees,
@@ -23,6 +24,7 @@ function setup() {
       if (waiting) await waiting;
       const failure = failures.shift();
       if (failure) throw new Error(failure);
+      if (shown.already) return null;
       const session = { project, folder: worktree.path, draft: '' };
       started.push(session);
       return session;
@@ -42,7 +44,7 @@ function setup() {
       release();
     };
   };
-  return { worktrees, started, failures, opened, reloading, holdStart, launch };
+  return { worktrees, started, failures, opened, reloading, shown, holdStart, launch };
 }
 
 describe('launching an agent on a ticket', () => {
@@ -254,5 +256,19 @@ describe('launching an agent on a ticket', () => {
     await launch.launch();
 
     expect([launch.ticket, launch.opening]).toEqual([null, false]);
+  });
+
+  it('returns to the session already open on a ticket without touching its message box', async () => {
+    const { shown, opened, launch } = setup();
+    shown.already = true;
+    const work = {
+      ticket: 58846,
+      branch: 'fix/#58846-x',
+      worktree: '/code/worktrees/shop/fix-58846-x'
+    };
+
+    await launch.resume('/code/shop', ticket, work);
+
+    expect(opened).toEqual(['/code/shop']);
   });
 });
