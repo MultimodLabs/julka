@@ -13,6 +13,7 @@ const ticket: Ticket = {
 const inWorktree: TicketWork = {
   ticket: 450,
   branch: 'fix/#450-hooks',
+  title: 'Add cacheable Twig hooks',
   worktree: '/code/worktrees/stack/fix-450-hooks'
 };
 

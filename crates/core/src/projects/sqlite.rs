@@ -16,9 +16,10 @@ const MIGRATION_STEPS: &[M<'static>] = &[
             PRIMARY KEY (project_id, ticket, branch)
         );",
     ),
+    M::up("ALTER TABLE ticket_branches ADD COLUMN title TEXT;"),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_STEPS);
-const LATEST_TICKET_BRANCHES: &str = "SELECT link.ticket, link.branch
+const LATEST_TICKET_BRANCHES: &str = "SELECT link.ticket, link.branch, link.title
      FROM ticket_branches AS link
      JOIN projects ON projects.id = link.project_id
      WHERE projects.path = ?1
@@ -84,11 +85,17 @@ impl ProjectRepository for SqliteProjects {
 }
 
 impl TicketLinks for SqliteProjects {
-    fn link_ticket(&self, project: &str, ticket: u32, branch: &str) -> Result<(), StorageError> {
+    fn link_ticket(
+        &self,
+        project: &str,
+        ticket: u32,
+        branch: &str,
+        title: &str,
+    ) -> Result<(), StorageError> {
         self.connection().execute(
-            "INSERT OR REPLACE INTO ticket_branches (project_id, ticket, branch)
-             SELECT id, ?2, ?3 FROM projects WHERE path = ?1",
-            params![Project::at(project).path, ticket, branch],
+            "INSERT OR REPLACE INTO ticket_branches (project_id, ticket, branch, title)
+             SELECT id, ?2, ?3, ?4 FROM projects WHERE path = ?1",
+            params![Project::at(project).path, ticket, branch, title],
         )?;
         Ok(())
     }
@@ -105,6 +112,7 @@ fn ticket_branch(row: &Row) -> rusqlite::Result<TicketBranch> {
     Ok(TicketBranch {
         ticket: row.get(0)?,
         branch: row.get(1)?,
+        title: row.get(2)?,
     })
 }
 
@@ -249,6 +257,7 @@ mod tests {
         TicketBranch {
             ticket,
             branch: branch.to_string(),
+            title: Some("Cart".into()),
         }
     }
 
@@ -266,7 +275,7 @@ mod tests {
         store.add("/code/stack").unwrap();
 
         store
-            .link_ticket("/code/stack", 450, "fix/#450-cache")
+            .link_ticket("/code/stack", 450, "fix/#450-cache", "Cart")
             .unwrap();
 
         assert_eq!(
@@ -281,13 +290,13 @@ mod tests {
         store.add("/code/stack").unwrap();
 
         store
-            .link_ticket("/code/stack", 450, "fix/#450-cache")
+            .link_ticket("/code/stack", 450, "fix/#450-cache", "Cart")
             .unwrap();
         store
-            .link_ticket("/code/stack", 450, "fix/#450-other")
+            .link_ticket("/code/stack", 450, "fix/#450-other", "Cart")
             .unwrap();
         store
-            .link_ticket("/code/stack", 450, "fix/#450-cache")
+            .link_ticket("/code/stack", 450, "fix/#450-cache", "Cart")
             .unwrap();
 
         assert_eq!(
@@ -302,10 +311,10 @@ mod tests {
         store.add("/code/stack").unwrap();
 
         store
-            .link_ticket("/code/stack", 450, "fix/#450-cache")
+            .link_ticket("/code/stack", 450, "fix/#450-cache", "Cart")
             .unwrap();
         store
-            .link_ticket("/code/stack", 12, "fix/#12-typo")
+            .link_ticket("/code/stack", 12, "fix/#12-typo", "Cart")
             .unwrap();
 
         assert_eq!(
@@ -321,7 +330,7 @@ mod tests {
         store.add("/code/sylius").unwrap();
 
         store
-            .link_ticket("/code/stack", 450, "fix/#450-cache")
+            .link_ticket("/code/stack", 450, "fix/#450-cache", "Cart")
             .unwrap();
 
         assert_eq!(store.ticket_branches("/code/sylius").unwrap(), vec![]);
@@ -333,7 +342,7 @@ mod tests {
         store.add("/code/stack").unwrap();
 
         store
-            .link_ticket("/code/stack/", 450, "fix/#450-cache")
+            .link_ticket("/code/stack/", 450, "fix/#450-cache", "Cart")
             .unwrap();
 
         assert_eq!(
@@ -347,7 +356,7 @@ mod tests {
         let store = store();
         store.add("/code/stack").unwrap();
         store
-            .link_ticket("/code/stack", 450, "fix/#450-cache")
+            .link_ticket("/code/stack", 450, "fix/#450-cache", "Cart")
             .unwrap();
 
         store.remove("/code/stack").unwrap();
@@ -361,7 +370,7 @@ mod tests {
         let store = store();
 
         store
-            .link_ticket("/code/unknown", 450, "fix/#450-cache")
+            .link_ticket("/code/unknown", 450, "fix/#450-cache", "Cart")
             .unwrap();
         store.add("/code/unknown").unwrap();
 
@@ -374,7 +383,7 @@ mod tests {
         let store = SqliteProjects::open(&file).unwrap();
         store.add("/code/stack").unwrap();
         store
-            .link_ticket("/code/stack", 450, "fix/#450-cache")
+            .link_ticket("/code/stack", 450, "fix/#450-cache", "Cart")
             .unwrap();
         drop(store);
 
@@ -383,6 +392,50 @@ mod tests {
         assert_eq!(
             reopened.ticket_branches("/code/stack").unwrap(),
             vec![linked(450, "fix/#450-cache")]
+        );
+    }
+
+    #[test]
+    fn a_linked_ticket_keeps_the_title_of_its_latest_start() {
+        let store = store();
+        store.add("/code/stack").unwrap();
+
+        store
+            .link_ticket("/code/stack", 450, "fix/#450-cache", "Cache")
+            .unwrap();
+        store
+            .link_ticket("/code/stack", 450, "fix/#450-cache", "Cacheable hooks")
+            .unwrap();
+
+        assert_eq!(
+            store.ticket_branches("/code/stack").unwrap()[0].title,
+            Some("Cacheable hooks".into())
+        );
+    }
+
+    #[test]
+    fn a_ticket_linked_before_titles_were_kept_has_no_title() {
+        let (_folder, file) = temp_file();
+        let mut old = Connection::open(&file).unwrap();
+        Migrations::from_slice(&MIGRATION_STEPS[..2])
+            .to_latest(&mut old)
+            .unwrap();
+        old.execute_batch(
+            "INSERT INTO projects (path) VALUES ('/code/stack');
+             INSERT INTO ticket_branches VALUES (1, 450, 'fix/#450-cache');",
+        )
+        .unwrap();
+        drop(old);
+
+        let reopened = SqliteProjects::open(&file).unwrap();
+
+        assert_eq!(
+            reopened.ticket_branches("/code/stack").unwrap(),
+            vec![TicketBranch {
+                ticket: 450,
+                branch: "fix/#450-cache".into(),
+                title: None,
+            }]
         );
     }
 }

@@ -27,14 +27,19 @@ export class FakeTicketWorktrees implements TicketWorktrees {
     return plan;
   }
 
-  open(project: string, ticket: number, base: string, branch: string): Promise<Worktree> {
+  open(project: string, ticket: Ticket, base: string, branch: string): Promise<Worktree> {
     if (this.failure !== null) return Promise.reject(new Error(this.failure));
-    this.opened.push({ project, ticket, base, branch });
+    this.opened.push({ project, ticket: ticket.number, base, branch });
     const parent = project.slice(0, project.lastIndexOf('/'));
     const name = project.slice(project.lastIndexOf('/') + 1);
     const path = `${parent}/worktrees/${name}/${slug(branch)}`;
-    const others = (this.progress.get(project) ?? []).filter((each) => each.ticket !== ticket);
-    this.progress.set(project, [...others, { ticket, branch, worktree: path }]);
+    const others = (this.progress.get(project) ?? []).filter(
+      (each) => each.ticket !== ticket.number
+    );
+    this.progress.set(project, [
+      ...others,
+      { ticket: ticket.number, branch, title: ticket.title, worktree: path }
+    ]);
     return Promise.resolve({ path, branch, main: false });
   }
 

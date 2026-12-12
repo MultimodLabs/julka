@@ -177,6 +177,7 @@ describe('launching an agent on a ticket', () => {
     const work = {
       ticket: 58846,
       branch: 'feat/#58846-renamed',
+      title: 'Validate credit memo amount',
       worktree: '/code/worktrees/shop/feat-58846-renamed'
     };
 
@@ -195,7 +196,12 @@ describe('launching an agent on a ticket', () => {
     worktrees.failure = 'git refused: no such branch';
 
     await expect(
-      launch.resume('/code/shop', ticket, { ticket: 58846, branch: 'fix/#58846-x', worktree: null })
+      launch.resume('/code/shop', ticket, {
+        ticket: 58846,
+        branch: 'fix/#58846-x',
+        title: 'Validate credit memo amount',
+        worktree: null
+      })
     ).rejects.toThrow('git refused: no such branch');
   });
 
@@ -209,7 +215,12 @@ describe('launching an agent on a ticket', () => {
 
   it('continues a started ticket right away', async () => {
     const { worktrees, launch } = setup();
-    const work = { ticket: 58846, branch: 'fix/#58846-x', worktree: null };
+    const work = {
+      ticket: 58846,
+      branch: 'fix/#58846-x',
+      title: 'Validate credit memo amount',
+      worktree: null
+    };
 
     await launch.act('/code/shop', ticket, { kind: 'paused', work });
 
@@ -221,7 +232,12 @@ describe('launching an agent on a ticket', () => {
 
   it('continues a started ticket only once when asked twice', async () => {
     const { worktrees, holdStart, launch } = setup();
-    const work = { ticket: 58846, branch: 'fix/#58846-x', worktree: null };
+    const work = {
+      ticket: 58846,
+      branch: 'fix/#58846-x',
+      title: 'Validate credit memo amount',
+      worktree: null
+    };
     const release = holdStart();
 
     const first = launch.resume('/code/shop', ticket, work);
@@ -240,6 +256,7 @@ describe('launching an agent on a ticket', () => {
     await launch.resume('/code/shop', ticket, {
       ticket: 58846,
       branch: 'fix/#58846-x',
+      title: 'Validate credit memo amount',
       worktree: null
     });
     release();
@@ -264,6 +281,7 @@ describe('launching an agent on a ticket', () => {
     const work = {
       ticket: 58846,
       branch: 'fix/#58846-x',
+      title: 'Validate credit memo amount',
       worktree: '/code/worktrees/shop/fix-58846-x'
     };
 

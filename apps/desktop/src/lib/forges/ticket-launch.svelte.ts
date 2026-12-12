@@ -43,7 +43,7 @@ export class TicketLaunch {
     this.opening = true;
     this.failure = null;
     try {
-      this.opened ??= await this.worktrees.open(project, ticket.number, this.base, this.branch);
+      this.opened ??= await this.worktrees.open(project, ticket, this.base, this.branch);
       await this.startOn(project, ticket, this.opened);
       this.ticket = null;
       this.opened = null;
@@ -67,7 +67,7 @@ export class TicketLaunch {
     try {
       const plan = await this.worktrees.plan(project, ticket);
       const base = plan.base ?? FALLBACK_BASE;
-      const worktree = await this.worktrees.open(project, ticket.number, base, work.branch);
+      const worktree = await this.worktrees.open(project, ticket, base, work.branch);
       await this.startOn(project, ticket, worktree);
     } finally {
       this.opening = false;

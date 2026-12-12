@@ -12,6 +12,7 @@ use super::{TicketBranch, Worktree, branch_place, ticket_of};
 pub struct TicketWork {
     pub ticket: u32,
     pub branch: String,
+    pub title: Option<String>,
     pub worktree: Option<PathBuf>,
 }
 
@@ -44,6 +45,7 @@ fn linked_work(project: &Path, link: TicketBranch, worktrees: &[Worktree]) -> Op
     known.then_some(TicketWork {
         ticket: link.ticket,
         branch: link.branch,
+        title: link.title,
         worktree,
     })
 }
@@ -53,6 +55,7 @@ fn named_work(worktree: &Worktree) -> Option<TicketWork> {
     Some(TicketWork {
         ticket: ticket_of(branch)?,
         branch: branch.to_string(),
+        title: None,
         worktree: Some(worktree.path.clone()),
     })
 }
@@ -77,6 +80,7 @@ mod tests {
         TicketBranch {
             ticket,
             branch: branch.into(),
+            title: Some(format!("Ticket {ticket}")),
         }
     }
 
@@ -105,6 +109,7 @@ mod tests {
             vec![TicketWork {
                 ticket: 1,
                 branch: "fix/#1-cart".into(),
+                title: Some("Ticket 1".into()),
                 worktree: Some(worktree),
             }]
         );
@@ -122,6 +127,7 @@ mod tests {
             vec![TicketWork {
                 ticket: 1,
                 branch: "fix/#1-cart".into(),
+                title: Some("Ticket 1".into()),
                 worktree: None,
             }]
         );
@@ -164,6 +170,7 @@ mod tests {
             vec![TicketWork {
                 ticket: 450,
                 branch: "fix/#450-hooks".into(),
+                title: None,
                 worktree: Some(worktree),
             }]
         );
@@ -186,6 +193,7 @@ mod tests {
             vec![TicketWork {
                 ticket: 450,
                 branch: "fix/#450-hooks".into(),
+                title: Some("Ticket 450".into()),
                 worktree: None,
             }]
         );

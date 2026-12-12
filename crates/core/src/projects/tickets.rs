@@ -58,13 +58,14 @@ where
         &self,
         project: &Path,
         ticket: u32,
+        title: &str,
         base: &str,
         branch: &str,
     ) -> Result<Worktree, TicketError> {
         let worktrees = self.worktrees.worktrees(project);
         let worktree = open_ticket_worktree(self.git, project, &worktrees, base, branch).await?;
         self.links
-            .link_ticket(&project.to_string_lossy(), ticket, branch)?;
+            .link_ticket(&project.to_string_lossy(), ticket, branch, title)?;
         Ok(worktree)
     }
 
@@ -122,7 +123,7 @@ mod tests {
         let git = GitWorktreeManager::default();
 
         tickets(&git, &store)
-            .start(&project, 7, "main", "fix/#7-cart")
+            .start(&project, 7, "Cart", "main", "fix/#7-cart")
             .await
             .unwrap();
 
@@ -130,7 +131,8 @@ mod tests {
             store.ticket_branches(project.to_str().unwrap()).unwrap(),
             vec![TicketBranch {
                 ticket: 7,
-                branch: "fix/#7-cart".into()
+                branch: "fix/#7-cart".into(),
+                title: Some("Cart".into()),
             }]
         );
     }
@@ -141,7 +143,7 @@ mod tests {
         let git = GitWorktreeManager::default();
 
         let started = tickets(&git, &store)
-            .start(&project, 7, "release", "fix/#7-cart")
+            .start(&project, 7, "Cart", "release", "fix/#7-cart")
             .await;
 
         assert!(
@@ -160,7 +162,7 @@ mod tests {
         let git = GitWorktreeManager::default();
         let tickets = tickets(&git, &store);
         let worktree = tickets
-            .start(&project, 7, "main", "fix/#7-cart")
+            .start(&project, 7, "Cart", "main", "fix/#7-cart")
             .await
             .unwrap();
 
@@ -169,6 +171,7 @@ mod tests {
             vec![TicketWork {
                 ticket: 7,
                 branch: "fix/#7-cart".into(),
+                title: Some("Cart".into()),
                 worktree: Some(worktree.path),
             }]
         );
@@ -180,11 +183,13 @@ mod tests {
         let git = GitWorktreeManager::default();
         let tickets = tickets(&git, &store);
         let first = tickets
-            .start(&project, 7, "main", "fix/#7-cart")
+            .start(&project, 7, "Cart", "main", "fix/#7-cart")
             .await
             .unwrap();
 
-        let again = tickets.start(&project, 7, "main", "fix/#7-cart").await;
+        let again = tickets
+            .start(&project, 7, "Cart", "main", "fix/#7-cart")
+            .await;
 
         assert_eq!(again.unwrap().path, first.path);
     }
