@@ -37,8 +37,7 @@ pub async fn run_to_end(program: &str, args: &[&OsStr], cwd: &Path) -> io::Resul
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut wrapped = CommandWrap::from(command);
-    contain_process_tree(&mut wrapped);
-    hide_console(&mut wrapped);
+    contain_away_from_terminal(&mut wrapped);
     wrapped.wrap(KillOnDrop);
     let output = Box::into_pin(wrapped.spawn()?.wait_with_output()).await?;
     Ok(CommandOutput {
@@ -122,11 +121,14 @@ fn contain_process_tree(command: &mut CommandWrap) {
 }
 
 #[cfg(unix)]
-fn hide_console(_command: &mut CommandWrap) {}
+fn contain_away_from_terminal(command: &mut CommandWrap) {
+    command.wrap(process_wrap::tokio::ProcessSession);
+}
 
 #[cfg(windows)]
-fn hide_console(command: &mut CommandWrap) {
+fn contain_away_from_terminal(command: &mut CommandWrap) {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    contain_process_tree(command);
     command.wrap(process_wrap::tokio::CreationFlags(CREATE_NO_WINDOW));
 }
 
@@ -576,5 +578,13 @@ mod tests {
     #[tokio::test]
     async fn a_missing_short_command_is_an_error() {
         assert!(short("julka-no-such-program", &[]).await.is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_short_command_cannot_ask_anything_on_a_terminal() {
+        let output = short("sh", &["-c", "true < /dev/tty"]).await.unwrap();
+
+        assert!(!output.success, "{output:?}");
     }
 }
