@@ -67,7 +67,7 @@ describe('ticket status labels', () => {
 
   it('offers to open a ticket in progress', () => {
     expect(statusLabels({ kind: 'working', work: inWorktree })).toEqual({
-      badge: 'In progress',
+      badge: null,
       action: 'Open'
     });
   });
@@ -87,7 +87,7 @@ describe('ticket status labels', () => {
 
   it('offers to resume a paused ticket', () => {
     expect(statusLabels({ kind: 'paused', work: { ...inWorktree, worktree: null } })).toEqual({
-      badge: 'Branch only',
+      badge: null,
       action: 'Resume'
     });
   });

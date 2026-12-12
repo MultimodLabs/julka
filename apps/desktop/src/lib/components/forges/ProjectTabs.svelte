@@ -2,6 +2,8 @@
   import type { Snippet } from 'svelte';
   import * as Tabs from '#lib/components/ui/tabs/index.js';
   import ForgeList from '#lib/components/forges/ForgeList.svelte';
+  import TicketList from '#lib/components/forges/TicketList.svelte';
+  import type { SessionStatus } from '#lib/sessions/status.js';
   import { pullRequestsName } from '#lib/forges/label.js';
   import type { ProjectLists, Tab } from '#lib/forges/project-lists.svelte.js';
   import type { ForgeAddress, Ticket } from '#lib/bindings.js';
@@ -13,6 +15,7 @@
     lists,
     onOpen,
     onActOnTicket,
+    liveOf,
     home
   }: {
     project: string;
@@ -20,6 +23,7 @@
     lists: ProjectLists;
     onOpen: (url: string) => void;
     onActOnTicket: (ticket: Ticket, status: TicketStatus) => void;
+    liveOf: (status: TicketStatus) => SessionStatus | null;
     home: Snippet;
   } = $props();
 
@@ -46,12 +50,12 @@
     {@render home()}
   </Tabs.Content>
   <Tabs.Content value="tickets" class="flex min-h-0 flex-1 flex-col">
-    <ForgeList
+    <TicketList
       listing={lists.ticketsOf(project)}
-      nothing="No open ticket."
       {onOpen}
       onRefresh={() => show('tickets')}
       statusOf={(ticket: Ticket) => lists.statusOf(project, ticket)}
+      {liveOf}
       onAct={onActOnTicket}
     />
   </Tabs.Content>

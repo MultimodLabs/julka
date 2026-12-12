@@ -25,6 +25,7 @@
   import { matching, showsSessions } from '#lib/workspace/search.js';
   import { withTickets } from '#lib/forges/ticket-groups.js';
   import { mostUrgent } from '#lib/workspace/activity.js';
+  import { liveOfWork } from '#lib/forges/ticket-sections.js';
   import { currentPlatform, togglesSidebar } from '#lib/layout/shortcuts.js';
   import MainHeader from '#lib/components/MainHeader.svelte';
   import SessionControls from '#lib/components/session/SessionControls.svelte';
@@ -256,6 +257,8 @@
               {forge}
               {lists}
               onOpen={openInBrowser}
+              liveOf={(status: TicketStatus) =>
+                status.kind === 'new' ? null : liveOfWork(visibleGroups(project.path), status.work)}
               onActOnTicket={(ticket: Ticket, status: TicketStatus) =>
                 actOnTicket(project.path, ticket, status)}
               home={projectView}
