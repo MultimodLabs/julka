@@ -2,14 +2,11 @@ use std::ffi::OsStr;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use tokio::process::Command;
-
 use super::Worktree;
+use crate::process::run_to_end;
 
 const END_OF_OPTIONS: &str = "--end-of-options";
-
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const HINT: &str = "hint:";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewWorktree {
@@ -70,30 +67,25 @@ impl GitWorktreeManager {
     }
 
     async fn run(&self, project: &Path, args: &[&OsStr]) -> Result<(), WorktreeError> {
-        let mut command = Command::new(&self.git);
-        command.arg("-C").arg(project).args(args).kill_on_drop(true);
-        #[cfg(windows)]
-        command.creation_flags(CREATE_NO_WINDOW);
-        let output = command
-            .output()
+        let output = run_to_end(&self.git, args, project)
             .await
             .map_err(|error| WorktreeError::GitMissing(error.to_string()))?;
-        if output.status.success() {
+        if output.success {
             Ok(())
         } else {
-            let complaint = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            Err(WorktreeError::Refused(complaint))
+            Err(WorktreeError::Refused(reason(&output.stderr)))
         }
     }
 }
 
 impl RemoteBranches for GitWorktreeManager {
     async fn fetch(&self, project: &Path, remote: &str, branch: &str) -> Result<(), WorktreeError> {
+        let refspec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
         let args = [
             OsStr::new("fetch"),
             OsStr::new(END_OF_OPTIONS),
             OsStr::new(remote),
-            OsStr::new(branch),
+            OsStr::new(&refspec),
         ];
         self.run(project, &args).await
     }
@@ -108,6 +100,7 @@ impl WorktreeManager for GitWorktreeManager {
         let args = [
             OsStr::new("worktree"),
             OsStr::new("add"),
+            OsStr::new("--no-track"),
             OsStr::new("-b"),
             OsStr::new(&worktree.branch),
             OsStr::new(END_OF_OPTIONS),
@@ -115,12 +108,22 @@ impl WorktreeManager for GitWorktreeManager {
             OsStr::new(&worktree.base),
         ];
         self.run(project, &args).await?;
+        let path = dunce::canonicalize(&worktree.path).unwrap_or(worktree.path.clone());
         Ok(Worktree {
-            path: worktree.path.clone(),
+            path,
             branch: Some(worktree.branch.clone()),
             main: false,
         })
     }
+}
+
+fn reason(complaint: &str) -> String {
+    complaint
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with(HINT))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[cfg(test)]
@@ -163,6 +166,24 @@ mod tests {
             })
         );
         assert!(wanted.path.join(".git").exists());
+    }
+
+    #[tokio::test]
+    async fn a_refusal_gives_only_git_s_reason() {
+        let (_root, main) = repository();
+        git(&main, &["branch", "fix/#58846-credit-memo"]);
+
+        let created = GitWorktreeManager::default()
+            .create(
+                &main,
+                &new_worktree(&main, "fix/#58846-credit-memo", "main"),
+            )
+            .await;
+
+        assert!(
+            matches!(&created, Err(WorktreeError::Refused(reason)) if reason.contains("fix/#58846-credit-memo") && !reason.contains("hint:")),
+            "{created:?}"
+        );
     }
 
     #[tokio::test]
@@ -298,6 +319,81 @@ mod tests {
         assert!(
             matches!(fetched, Err(WorktreeError::Refused(_))),
             "{fetched:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_worktree_is_given_by_the_path_git_records() {
+        use crate::projects::{GitWorktrees, WorktreeSource};
+
+        let (root, main) = repository();
+        let linked = root.path().join("linked");
+        std::os::unix::fs::symlink(&main, &linked).unwrap();
+        let wanted = NewWorktree {
+            path: linked.join("worktrees").join("fix-1-x"),
+            branch: "fix/#1-x".into(),
+            base: "main".into(),
+        };
+
+        let created = GitWorktreeManager::default()
+            .create(&linked, &wanted)
+            .await
+            .unwrap();
+
+        assert!(
+            GitWorktrees.worktrees(&main).contains(&created),
+            "{created:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_new_branch_does_not_track_its_base() {
+        let (_root, _upstream, project) = clone_of_a_remote();
+        let wanted = new_worktree(&project, "fix/#1-x", "origin/main");
+
+        GitWorktreeManager::default()
+            .create(&project, &wanted)
+            .await
+            .unwrap();
+
+        let upstream = std::process::Command::new("git")
+            .args([
+                "-C",
+                project.to_str().unwrap(),
+                "rev-parse",
+                "--abbrev-ref",
+                "fix/#1-x@{upstream}",
+            ])
+            .output()
+            .unwrap();
+        assert!(!upstream.status.success(), "{upstream:?}");
+    }
+
+    #[tokio::test]
+    async fn fetching_updates_a_base_outside_the_cloned_branches() {
+        let (root, upstream) = repository();
+        git(&upstream, &["branch", "develop"]);
+        git(
+            root.path(),
+            &[
+                "clone",
+                "-q",
+                "--single-branch",
+                upstream.to_str().unwrap(),
+                "narrow",
+            ],
+        );
+        let project = root.path().canonicalize().unwrap().join("narrow");
+
+        GitWorktreeManager::default()
+            .fetch(&project, "origin", "develop")
+            .await
+            .unwrap();
+
+        assert_eq!(
+            head_of(&project, "origin/develop"),
+            head_of(&upstream, "develop")
         );
     }
 }
