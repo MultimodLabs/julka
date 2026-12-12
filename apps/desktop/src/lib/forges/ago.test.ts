@@ -27,4 +27,8 @@ describe('ago', () => {
   it('treats a moment slightly ahead of the clock as now', () => {
     expect(ago('2026-12-12T10:02:00Z', now)).toBe('this minute');
   });
+
+  it('says last year for almost a year', () => {
+    expect(ago('2025-12-15T10:00:00Z', now)).toBe('last year');
+  });
 });
