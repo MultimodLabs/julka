@@ -10,7 +10,7 @@ mod worktree_manager;
 mod worktrees;
 
 pub use bases::{BranchPlace, branch_place, default_base};
-pub use naming::{ticket_branch, worktree_path};
+pub use naming::{ticket_branch, ticket_of, worktree_path};
 pub use project::Project;
 pub use repository::{ProjectRepository, StorageError};
 pub use sqlite::SqliteProjects;
