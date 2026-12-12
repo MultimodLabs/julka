@@ -192,6 +192,11 @@
           resumingPast={(session: string) => workspace.isResuming(session)}
           pastFailed={(session: string) => workspace.resumeFailureOf(session) !== null}
           onOpenPast={(session: string) => void workspace.openPast(path, session)}
+          onRemoveWorktree={(folder: string) =>
+            attempt(async () => {
+              await workspace.removeWorktree(path, folder);
+              await lists.reloadWork(path);
+            })}
           onOpenWorktree={(folder: string) => attempt(() => workspace.openWorktree(path, folder))}
           onNewSessionIn={(folder: string) =>
             attempt(async () => {

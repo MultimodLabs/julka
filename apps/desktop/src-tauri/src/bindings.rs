@@ -23,6 +23,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::plan_ticket,
             commands::open_ticket,
             commands::ticket_work,
+            commands::remove_worktree,
             lifecycle::quit
         ])
         .events(collect_events![SessionsUpdated, QuitRequested])

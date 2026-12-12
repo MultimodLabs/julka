@@ -9,7 +9,7 @@ use julka_core::forges::{
 use julka_core::process::SystemProcessRunner;
 use julka_core::projects::{
     GitWorktreeManager, GitWorktrees, Project, ProjectRepository, ProjectTickets, TicketLinks,
-    TicketPlan, TicketWork, Worktree, WorktreeSource, plan_ticket_worktree,
+    TicketPlan, TicketWork, Worktree, WorktreeManager, WorktreeSource, plan_ticket_worktree,
 };
 use julka_core::providers::AgentProfile;
 use tauri::State;
@@ -198,6 +198,15 @@ pub async fn open_ticket(
     let git = GitWorktreeManager::default();
     tickets(&git, projects.repository()?)
         .start(Path::new(&path), number, &title, &base, &branch)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn remove_worktree(path: String, folder: String) -> Result<(), String> {
+    GitWorktreeManager::default()
+        .remove(Path::new(&path), Path::new(&folder))
         .await
         .map_err(|error| error.to_string())
 }

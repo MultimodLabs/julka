@@ -40,6 +40,9 @@ export const tauriProjects: ProjectStore = {
   },
   async remove(path) {
     await asError(commands.removeProject(path));
+  },
+  async removeWorktree(project, folder) {
+    await asError(commands.removeWorktree(project, folder));
   }
 };
 
