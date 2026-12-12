@@ -48,10 +48,36 @@ describe('ticket groups', () => {
   it('leaves the project folder and other worktrees alone', () => {
     const others = [group(null), group('/code/worktrees/stack/stack-48')];
 
-    expect(withTickets(others, [work('A PHP-first DX')], []).map((each) => each.ticket)).toEqual([
-      undefined,
-      undefined
+    expect(
+      withTickets(others, [work('A PHP-first DX')], [])
+        .slice(0, 2)
+        .map((each) => each.ticket)
+    ).toEqual([undefined, undefined]);
+  });
+
+  it('lists the worktree of a started ticket even before its sessions are known', () => {
+    expect(withTickets([group(null)], [work('A PHP-first DX')], [])).toEqual([
+      group(null),
+      {
+        folder,
+        name: 'fix-441-dx',
+        head: 'fix/#441-dx',
+        rows: [],
+        ticket: { number: 441, title: 'A PHP-first DX' }
+      }
     ]);
+  });
+
+  it('lists a worktree shared by two tickets once', () => {
+    const twice = [work('First'), { ...work('Second'), ticket: 442 }];
+
+    expect(withTickets([], twice, []).map((each) => each.folder)).toEqual([folder]);
+  });
+
+  it('lists no worktree for a ticket left without one', () => {
+    expect(withTickets([group(null)], [{ ...work('A PHP-first DX'), worktree: null }], [])).toEqual(
+      [group(null)]
+    );
   });
 
   it('moves the bracketed tags of a title to its end', () => {
