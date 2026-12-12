@@ -56,4 +56,21 @@ describe('visiting a project', () => {
 
     expect(lists.workOf('/code/sylius')).toEqual([started]);
   });
+
+  it('loads its tickets for its home even when no list was shown', async () => {
+    const { locator, backend, forges, lists } = setup();
+    locator.located.set('/code/sylius', sylius);
+    const ticket = {
+      number: 1,
+      title: 'Cart',
+      author: 'a',
+      openedAt: '2026-12-10T08:00:00Z',
+      url: 'https://github.com/Sylius/Sylius/issues/1'
+    };
+    backend.tickets_ = [ticket];
+
+    await visit('/code/sylius', forges, lists);
+
+    expect(lists.ticketsOf('/code/sylius').items).toEqual([ticket]);
+  });
 });

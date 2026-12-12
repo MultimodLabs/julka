@@ -9,7 +9,7 @@
   import { formatDistanceStrict } from 'date-fns';
   import type { Listing } from '#lib/forges/project-lists.svelte.js';
   import { statusLabels, type TicketStatus } from '#lib/forges/ticket-status.js';
-  import { progressLabel, ticketSections, TO_START_PREVIEW } from '#lib/forges/ticket-sections.js';
+  import { progressLabel, ticketSections } from '#lib/forges/ticket-sections.js';
   import type { SessionStatus } from '#lib/sessions/status.js';
   import type { Ticket } from '#lib/bindings.js';
 
@@ -17,6 +17,7 @@
     listing,
     onOpen,
     onRefresh,
+    section,
     statusOf,
     liveOf,
     onAct
@@ -24,14 +25,14 @@
     listing: Listing<Ticket>;
     onOpen: (url: string) => void;
     onRefresh: () => void;
+    section: 'started' | 'toStart';
     statusOf: (ticket: Ticket) => TicketStatus;
     liveOf: (status: TicketStatus) => SessionStatus | null;
     onAct: (ticket: Ticket, status: TicketStatus) => void;
   } = $props();
 
-  let showAll = $state(false);
   const sections = $derived(ticketSections(listing.items ?? [], statusOf));
-  const shown = $derived(showAll ? sections.toStart : sections.toStart.slice(0, TO_START_PREVIEW));
+  const count = $derived(section === 'started' ? sections.started.length : sections.toStart.length);
 </script>
 
 {#snippet row(ticket: Ticket, status: TicketStatus)}
@@ -71,7 +72,9 @@
 <div class="flex min-h-0 flex-1 flex-col">
   <div class="flex items-center justify-between px-3 py-2">
     <span class="text-sm text-muted-foreground">
-      {listing.items === null ? '' : `${listing.items.length} open`}
+      {#if listing.items !== null}
+        {section === 'started' ? `${count} in progress` : `${count} to start`}
+      {/if}
     </span>
     <Button variant="ghost" size="sm" onclick={onRefresh} disabled={listing.loading}>
       {#if listing.loading}<Spinner />{/if}
@@ -83,39 +86,25 @@
       <Alert.Description>{listing.failure}</Alert.Description>
     </Alert.Root>
   {/if}
-  {#if listing.items?.length === 0}
+  {#if listing.items !== null && count === 0}
     <Empty.Root>
       <Empty.Header>
-        <Empty.Description>No open ticket.</Empty.Description>
+        <Empty.Description>
+          {section === 'started' ? 'No task in progress.' : 'No ticket left to start.'}
+        </Empty.Description>
       </Empty.Header>
     </Empty.Root>
   {:else if listing.items}
-    <div class="min-h-0 flex-1 overflow-y-auto px-1">
-      {#if sections.started.length > 0}
-        <p class="px-2 pt-2 pb-1 text-xs text-muted-foreground">
-          Started ({sections.started.length})
-        </p>
-        <Item.Group class="gap-0">
-          {#each sections.started as started (started.ticket.number)}
-            {@render row(started.ticket, started.status)}
-          {/each}
-        </Item.Group>
+    <Item.Group class="min-h-0 flex-1 gap-0 overflow-y-auto px-1">
+      {#if section === 'started'}
+        {#each sections.started as started (started.ticket.number)}
+          {@render row(started.ticket, started.status)}
+        {/each}
+      {:else}
+        {#each sections.toStart as ticket (ticket.number)}
+          {@render row(ticket, { kind: 'new' })}
+        {/each}
       {/if}
-      {#if sections.toStart.length > 0}
-        <p class="px-2 pt-3 pb-1 text-xs text-muted-foreground">
-          To start ({sections.toStart.length})
-        </p>
-        <Item.Group class="gap-0">
-          {#each shown as ticket (ticket.number)}
-            {@render row(ticket, { kind: 'new' })}
-          {/each}
-        </Item.Group>
-        {#if sections.toStart.length > TO_START_PREVIEW}
-          <Button variant="ghost" size="sm" class="m-1" onclick={() => (showAll = !showAll)}>
-            {showAll ? 'Show fewer' : `Show all ${sections.toStart.length}`}
-          </Button>
-        {/if}
-      {/if}
-    </div>
+    </Item.Group>
   {/if}
 </div>

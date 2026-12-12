@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import ProjectTabs from '#lib/components/forges/ProjectTabs.svelte';
+  import ProjectHome from '#lib/components/forges/ProjectHome.svelte';
   import { visit } from '#lib/forges/visit.js';
   import * as Alert from '#lib/components/ui/alert/index.js';
   import * as Empty from '#lib/components/ui/empty/index.js';
@@ -257,17 +257,26 @@
         {/snippet}
         {#key workspace.currentSession?.id ?? project.path}
           {#if !workspace.currentSession}
-            <ProjectTabs
-              project={project.path}
-              {forge}
-              {lists}
-              onOpen={openInBrowser}
-              liveOf={(status: TicketStatus) =>
-                status.kind === 'new' ? null : liveOfWork(visibleGroups(project.path), status.work)}
-              onActOnTicket={(ticket: Ticket, status: TicketStatus) =>
-                actOnTicket(project.path, ticket, status)}
-              home={projectView}
-            />
+            {#if forge}
+              <ProjectHome
+                {project}
+                {forge}
+                {lists}
+                onOpen={openInBrowser}
+                onStartClaude={() =>
+                  attempt(async () => {
+                    await workspace.startClaude();
+                  })}
+                liveOf={(status: TicketStatus) =>
+                  status.kind === 'new'
+                    ? null
+                    : liveOfWork(visibleGroups(project.path), status.work)}
+                onActOnTicket={(ticket: Ticket, status: TicketStatus) =>
+                  actOnTicket(project.path, ticket, status)}
+              />
+            {:else}
+              {@render projectView()}
+            {/if}
           {:else}
             {@render projectView()}
           {/if}

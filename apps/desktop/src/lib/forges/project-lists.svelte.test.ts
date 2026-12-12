@@ -31,19 +31,12 @@ const work = (number: number) => ({
 });
 
 describe('project lists', () => {
-  it('shows the home tab of a project first', () => {
-    const { lists } = setup();
-
-    expect(lists.tabOf('/code/sylius')).toBe('home');
-  });
-
   it('loads the tickets when their tab opens', async () => {
     const { backend, lists } = setup();
     backend.tickets_ = [ticket(1)];
 
     await lists.show('/code/sylius', 'tickets');
 
-    expect(lists.tabOf('/code/sylius')).toBe('tickets');
     expect(lists.ticketsOf('/code/sylius')).toEqual({
       items: [ticket(1)],
       failure: null,
@@ -58,14 +51,6 @@ describe('project lists', () => {
     await lists.show('/code/sylius', 'pullRequests');
 
     expect(lists.pullRequestsOf('/code/sylius').items).toEqual([pull(2)]);
-  });
-
-  it('loads nothing for the home tab', async () => {
-    const { backend, lists } = setup();
-
-    await lists.show('/code/sylius', 'home');
-
-    expect(backend.asked).toEqual([]);
   });
 
   it('keeps the last list on screen while it loads again', async () => {
@@ -109,27 +94,6 @@ describe('project lists', () => {
     await older;
 
     expect(lists.ticketsOf('/code/sylius').items).toEqual([ticket(2)]);
-  });
-
-  it('remembers the tab of each project', async () => {
-    const { lists } = setup();
-
-    await lists.show('/code/sylius', 'pullRequests');
-
-    expect([lists.tabOf('/code/sylius'), lists.tabOf('/code/amp')]).toEqual([
-      'pullRequests',
-      'home'
-    ]);
-  });
-
-  it('reloads the open tab when the project is shown again', async () => {
-    const { backend, lists } = setup();
-    await lists.show('/code/sylius', 'tickets');
-    backend.tickets_ = [ticket(3)];
-
-    await lists.revisit('/code/sylius');
-
-    expect(lists.ticketsOf('/code/sylius').items).toEqual([ticket(3)]);
   });
 
   it('keeps the list on screen when a reload fails', async () => {

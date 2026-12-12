@@ -3,8 +3,7 @@ import type { PullRequest, Ticket, TicketWork } from '#lib/bindings.js';
 import type { ForgeLists, TicketWorkSource } from '#lib/backend/backend.js';
 import { ticketStatus, type TicketStatus } from './ticket-status.js';
 
-export type Tab = 'home' | 'tickets' | 'pullRequests';
-type ListTab = Exclude<Tab, 'home'>;
+export type List = 'tickets' | 'pullRequests';
 
 export type Listing<T> = { items: T[] | null; failure: string | null; loading: boolean };
 
@@ -13,7 +12,6 @@ const EMPTY = { items: null, failure: null, loading: false };
 type Slots<T> = SvelteMap<string, Listing<T>>;
 
 export class ProjectLists {
-  private readonly tabs = new SvelteMap<string, Tab>();
   private readonly tickets: Slots<Ticket> = new SvelteMap();
   private readonly pullRequests: Slots<PullRequest> = new SvelteMap();
   private readonly work = new SvelteMap<string, TicketWork[]>();
@@ -24,10 +22,6 @@ export class ProjectLists {
     private readonly backend: ForgeLists,
     private readonly workSource: TicketWorkSource
   ) {}
-
-  tabOf(project: string): Tab {
-    return this.tabs.get(project) ?? 'home';
-  }
 
   ticketsOf(project: string): Listing<Ticket> {
     return this.tickets.get(project) ?? EMPTY;
@@ -68,36 +62,29 @@ export class ProjectLists {
     return this.requests[slot] === request ? answer : null;
   }
 
-  async show(project: string, tab: Tab): Promise<void> {
-    this.tabs.set(project, tab);
-    if (tab !== 'home') {
-      await this.load(project, tab);
-    }
+  show(project: string, list: List): Promise<void> {
+    return this.load(project, list);
   }
 
-  revisit(project: string): Promise<void> {
-    return this.show(project, this.tabOf(project));
-  }
-
-  private async load(project: string, tab: ListTab): Promise<void> {
-    if (tab === 'tickets') {
+  private async load(project: string, list: List): Promise<void> {
+    if (list === 'tickets') {
       await Promise.all([
-        this.refill(this.tickets, project, tab, () => this.backend.tickets(project)),
+        this.refill(this.tickets, project, list, () => this.backend.tickets(project)),
         this.reloadReviews(project),
         this.reloadWork(project)
       ]);
     } else {
-      await this.refill(this.pullRequests, project, tab, () => this.backend.pullRequests(project));
+      await this.refill(this.pullRequests, project, list, () => this.backend.pullRequests(project));
     }
   }
 
   private async refill<T>(
     slots: Slots<T>,
     project: string,
-    tab: ListTab,
+    list: List,
     fetch: () => Promise<T[]>
   ): Promise<void> {
-    const slot = key(project, tab);
+    const slot = key(project, list);
     const request = (this.requests[slot] ?? 0) + 1;
     this.requests[slot] = request;
     const shown = slots.get(project) ?? EMPTY;
@@ -116,6 +103,6 @@ export class ProjectLists {
   }
 }
 
-function key(project: string, tab: ListTab): string {
-  return `${tab}:${project}`;
+function key(project: string, list: List): string {
+  return `${list}:${project}`;
 }
