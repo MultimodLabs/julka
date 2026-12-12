@@ -11,6 +11,8 @@
   import * as Sidebar from '#lib/components/ui/sidebar/index.js';
   import type { Snippet } from 'svelte';
   import type { Project } from '#lib/bindings.js';
+  import type { SessionStatus } from '#lib/sessions/status.js';
+  import SessionIcon from '#lib/components/SessionIcon.svelte';
 
   let {
     projects,
@@ -19,6 +21,7 @@
     projectSelected,
     folded,
     expandable,
+    statusOf,
     sessions,
     onSelect,
     onToggle,
@@ -32,6 +35,7 @@
     projectSelected: boolean;
     folded: (path: string) => boolean;
     expandable: (path: string) => boolean;
+    statusOf: (path: string) => SessionStatus | null;
     sessions: Snippet<[string]>;
     onSelect: (path: string) => void;
     onToggle: (path: string) => void;
@@ -72,6 +76,7 @@
           <Sidebar.Menu>
             {#each projects as project (project.path)}
               {@const open = expandable(project.path) && !folded(project.path)}
+              {@const status = open ? null : statusOf(project.path)}
               <Sidebar.MenuItem>
                 <div class="group/project relative">
                   {#if expandable(project.path)}
@@ -101,6 +106,9 @@
                       <Folder />
                     {/if}
                     <span>{project.name}</span>
+                    {#if status}
+                      <span class="ml-auto"><SessionIcon {status} /></span>
+                    {/if}
                   </Sidebar.MenuButton>
                   <Button
                     variant="ghost"

@@ -22,6 +22,15 @@ export function liveStatus(group: SessionGroup): SessionStatus | null {
   );
 }
 
+export function mostUrgent(groups: SessionGroup[]): SessionStatus | null {
+  return groups
+    .map(liveStatus)
+    .reduce<SessionStatus | null>(
+      (most, status) => (urgency(status) < urgency(most) ? status : most),
+      null
+    );
+}
+
 export function partitionGroups(
   groups: SessionGroup[],
   inView: (group: SessionGroup) => boolean = () => false

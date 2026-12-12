@@ -24,6 +24,7 @@
   import * as Resizable from '#lib/components/ui/resizable/index.js';
   import { matching, showsSessions } from '#lib/workspace/search.js';
   import { withTickets } from '#lib/forges/ticket-groups.js';
+  import { mostUrgent } from '#lib/workspace/activity.js';
   import { currentPlatform, togglesSidebar } from '#lib/layout/shortcuts.js';
   import MainHeader from '#lib/components/MainHeader.svelte';
   import SessionControls from '#lib/components/session/SessionControls.svelte';
@@ -159,6 +160,7 @@
       current={workspace.current?.path ?? null}
       projectSelected={workspace.currentSession === null && workspace.currentPast === null}
       folded={(path: string) => !searching && workspace.isFolded(path)}
+      statusOf={(path: string) => mostUrgent(visibleGroups(path))}
       onSelect={(path: string) =>
         searching ? workspace.select(path) : workspace.clickProject(path)}
       expandable={(path: string) =>
