@@ -41,7 +41,7 @@
   provideTicketLaunch(
     new TicketLaunch(
       tauriTicketWorktrees,
-      (project, worktree) => workspace.startClaudeInNew(project, worktree),
+      (project, worktree) => workspace.openOrStartIn(project, worktree),
       (project) => lists.reloadWork(project)
     )
   );

@@ -5,7 +5,7 @@ import type { TicketStatus } from './ticket-status.js';
 const FALLBACK_BASE = 'main';
 
 type Started = { draft: string };
-type Start = (project: string, worktree: Worktree) => Promise<Started>;
+type Start = (project: string, worktree: Worktree) => Promise<Started | null>;
 type Opened = (project: string) => unknown;
 
 export class TicketLaunch {
@@ -76,7 +76,7 @@ export class TicketLaunch {
 
   private async startOn(project: string, ticket: Ticket, worktree: Worktree): Promise<void> {
     const session = await this.start(project, worktree);
-    session.draft = message(ticket);
+    if (session !== null) session.draft = message(ticket);
     void this.afterOpen(project);
   }
 
