@@ -9,7 +9,8 @@ import type {
   Folders,
   ForgeLists,
   ForgeLocator,
-  ProjectStore
+  ProjectStore,
+  TicketWorktrees
 } from './backend.js';
 
 export const tauriBackend: Backend = {
@@ -54,6 +55,15 @@ export const tauriForgeLists: ForgeLists = {
   },
   pullRequests(project) {
     return asError(commands.forgePullRequests(project));
+  }
+};
+
+export const tauriTicketWorktrees: TicketWorktrees = {
+  plan(project, ticket) {
+    return asError(commands.planTicket(project, ticket.number, ticket.title));
+  },
+  open(project, base, branch) {
+    return asError(commands.openTicket(project, base, branch));
   }
 };
 

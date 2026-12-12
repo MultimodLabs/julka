@@ -16,6 +16,8 @@ export const commands = {
 	projectForge: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ForgeAddress | null>("project_forge", { path }, options),
 	forgeTickets: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Ticket[]>("forge_tickets", { path }, options),
 	forgePullRequests: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<PullRequest[]>("forge_pull_requests", { path }, options),
+	planTicket: (path: string, number: number, title: string, options?: InvokeOptions) => __TAURI_INVOKE<TicketPlan>("plan_ticket", { path, number, title }, options),
+	openTicket: (path: string, base: string, branch: string, options?: InvokeOptions) => __TAURI_INVOKE<Worktree>("open_ticket", { path, base, branch }, options),
 	quit: (options?: InvokeOptions) => __TAURI_INVOKE<null>("quit", undefined, options),
 };
 
@@ -125,6 +127,11 @@ export type Ticket = {
 	author: string,
 	openedAt: string,
 	url: string,
+};
+
+export type TicketPlan = {
+	base: string | null,
+	branch: string,
 };
 
 export type Worktree = {

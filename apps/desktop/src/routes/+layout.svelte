@@ -8,7 +8,8 @@
     tauriFolders,
     tauriForges,
     tauriLifecycle,
-    tauriProjects
+    tauriProjects,
+    tauriTicketWorktrees
   } from '#lib/backend/tauri-backend.js';
   import QuitDialog from '#lib/components/QuitDialog.svelte';
   import { Quitting } from '#lib/sessions/quitting.svelte.js';
@@ -17,9 +18,11 @@
     provideFolders,
     provideForges,
     provideLists,
+    provideTicketLaunch,
     provideWorkspace
   } from '#lib/context.js';
   import { ProjectLists } from '#lib/forges/project-lists.svelte.js';
+  import { TicketLaunch } from '#lib/forges/ticket-launch.svelte.js';
   import { ProjectForges } from '#lib/forges/project-forges.svelte.js';
   import { SessionRegistry } from '#lib/sessions/registry.svelte.js';
   import { Workspace } from '#lib/workspace/workspace.svelte.js';
@@ -34,6 +37,11 @@
   provideForges(new ProjectForges(tauriForges));
   provideLists(new ProjectLists(tauriForgeLists));
   provideBrowser(tauriBrowser);
+  provideTicketLaunch(
+    new TicketLaunch(tauriTicketWorktrees, (project, worktree) =>
+      workspace.startClaudeInNew(project, worktree)
+    )
+  );
   const quitting = new Quitting(registry, tauriLifecycle);
 
   let startupFailure = $state<string | null>(null);

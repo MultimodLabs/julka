@@ -1,5 +1,6 @@
 import { createContext } from 'svelte';
 import type { Browser, Folders } from '#lib/backend/backend.js';
+import type { TicketLaunch } from '#lib/forges/ticket-launch.svelte.js';
 import type { ProjectLists } from '#lib/forges/project-lists.svelte.js';
 import type { ProjectForges } from '#lib/forges/project-forges.svelte.js';
 import type { Workspace } from '#lib/workspace/workspace.svelte.js';
@@ -13,3 +14,5 @@ export const [useForges, provideForges] = createContext<ProjectForges>();
 export const [useLists, provideLists] = createContext<ProjectLists>();
 
 export const [useBrowser, provideBrowser] = createContext<Browser>();
+
+export const [useTicketLaunch, provideTicketLaunch] = createContext<TicketLaunch>();

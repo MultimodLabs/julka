@@ -2,6 +2,8 @@ import type {
   ForgeAddress,
   PullRequest,
   Ticket,
+  TicketPlan,
+  Worktree,
   ProjectHistory,
   Project,
   RunningSession,
@@ -41,6 +43,11 @@ export interface ForgeLocator {
 export interface ForgeLists {
   tickets(project: string): Promise<Ticket[]>;
   pullRequests(project: string): Promise<PullRequest[]>;
+}
+
+export interface TicketWorktrees {
+  plan(project: string, ticket: Ticket): Promise<TicketPlan>;
+  open(project: string, base: string, branch: string): Promise<Worktree>;
 }
 
 export interface Browser {

@@ -4,19 +4,21 @@
   import ForgeList from '#lib/components/forges/ForgeList.svelte';
   import { pullRequestsName } from '#lib/forges/label.js';
   import type { ProjectLists, Tab } from '#lib/forges/project-lists.svelte.js';
-  import type { ForgeAddress } from '#lib/bindings.js';
+  import type { ForgeAddress, Ticket } from '#lib/bindings.js';
 
   let {
     project,
     forge,
     lists,
     onOpen,
+    onStartTicket,
     home
   }: {
     project: string;
     forge: ForgeAddress | null;
     lists: ProjectLists;
     onOpen: (url: string) => void;
+    onStartTicket: (ticket: Ticket) => void;
     home: Snippet;
   } = $props();
 
@@ -48,6 +50,7 @@
       nothing="No open ticket."
       {onOpen}
       onRefresh={() => show('tickets')}
+      onStart={onStartTicket}
     />
   </Tabs.Content>
   <Tabs.Content value="pullRequests" class="flex min-h-0 flex-1 flex-col">
