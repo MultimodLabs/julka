@@ -89,5 +89,9 @@ export class TicketLaunch {
 }
 
 function message(ticket: Ticket): string {
-  return `Work on ticket #${ticket.number}: ${ticket.title}\n${ticket.url}`;
+  return `${ticketPrompt(ticket.number)} ${ticket.title}\n${ticket.url}`;
+}
+
+export function ticketPrompt(number: number): string {
+  return `Work on ticket #${number}:`;
 }

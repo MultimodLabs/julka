@@ -23,6 +23,7 @@
   import type { Ticket } from '#lib/bindings.js';
   import * as Resizable from '#lib/components/ui/resizable/index.js';
   import { matching, showsSessions } from '#lib/workspace/search.js';
+  import { withTickets } from '#lib/forges/ticket-groups.js';
   import { currentPlatform, togglesSidebar } from '#lib/layout/shortcuts.js';
   import MainHeader from '#lib/components/MainHeader.svelte';
   import SessionControls from '#lib/components/session/SessionControls.svelte';
@@ -67,7 +68,11 @@
   }
 
   function visibleGroups(path: string) {
-    return matching(workspace.groupsOf(path, searching), query);
+    return withTickets(
+      matching(workspace.groupsOf(path, searching), query),
+      lists.workOf(path),
+      lists.ticketsOf(path).items ?? []
+    );
   }
 
   $effect(() => {

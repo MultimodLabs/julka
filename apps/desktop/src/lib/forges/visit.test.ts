@@ -11,11 +11,13 @@ const sylius = { forge: { kind: 'github' as const, host: 'github.com' }, path: '
 function setup() {
   const locator = new FakeForgeLocator();
   const backend = new FakeForgeLists();
+  const worktrees = new FakeTicketWorktrees();
   return {
     locator,
     backend,
+    worktrees,
     forges: new ProjectForges(locator),
-    lists: new ProjectLists(backend, new FakeTicketWorktrees())
+    lists: new ProjectLists(backend, worktrees)
   };
 }
 
@@ -42,5 +44,16 @@ describe('visiting a project', () => {
     await visit('/code/notes', forges, lists);
 
     expect(backend.asked).toEqual([]);
+  });
+
+  it('loads the progress of its tickets even on its home tab', async () => {
+    const { locator, worktrees, forges, lists } = setup();
+    locator.located.set('/code/sylius', sylius);
+    const started = { ticket: 1, branch: 'fix/#1-x', title: 'Cart', worktree: '/code/w/fix-1-x' };
+    worktrees.started('/code/sylius', [started]);
+
+    await visit('/code/sylius', forges, lists);
+
+    expect(lists.workOf('/code/sylius')).toEqual([started]);
   });
 });

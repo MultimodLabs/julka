@@ -37,6 +37,10 @@ export class ProjectLists {
     return this.pullRequests.get(project) ?? EMPTY;
   }
 
+  workOf(project: string): TicketWork[] {
+    return this.work.get(project) ?? [];
+  }
+
   statusOf(project: string, ticket: Ticket): TicketStatus {
     return ticketStatus(
       ticket,

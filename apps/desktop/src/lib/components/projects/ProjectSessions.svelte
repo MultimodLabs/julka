@@ -10,7 +10,8 @@
   import SessionIcon from '#lib/components/SessionIcon.svelte';
   import * as Sidebar from '#lib/components/ui/sidebar/index.js';
   import type { SessionId } from '#lib/bindings.js';
-  import type { SessionGroup, SessionRow } from '#lib/workspace/sidebar.js';
+  import type { SessionGroup, SessionRow, TicketLabel } from '#lib/workspace/sidebar.js';
+  import { readableTitle, shownTitle } from '#lib/forges/ticket-groups.js';
 
   let {
     groups,
@@ -53,7 +54,7 @@
   }
 </script>
 
-{#snippet sessionRow(row: SessionRow)}
+{#snippet sessionRow(row: SessionRow, ticket?: TicketLabel)}
   <Sidebar.MenuSubItem>
     {#if row.kind === 'open'}
       {@const session = row.session}
@@ -66,7 +67,7 @@
           {#snippet child({ props })}
             <button {...props} title={session.title} onclick={() => onOpen(session.id)}>
               <SessionIcon status={session.status} />
-              <span>{session.title}</span>
+              <span>{shownTitle(session.title, ticket)}</span>
             </button>
           {/snippet}
         </Sidebar.MenuSubButton>
@@ -88,7 +89,7 @@
         {#snippet child({ props })}
           <span {...props}>
             <SessionIcon status="starting" />
-            <span>{rowTitle(row)}</span>
+            <span>{shownTitle(rowTitle(row), ticket)}</span>
           </span>
         {/snippet}
       </Sidebar.MenuSubButton>
@@ -114,7 +115,7 @@
                   ? 'failed'
                   : 'past'}
             />
-            <span>{rowTitle(row)}</span>
+            <span>{shownTitle(rowTitle(row), ticket)}</span>
           </button>
         {/snippet}
       </Sidebar.MenuSubButton>
@@ -151,9 +152,14 @@
               >
                 <ChevronRight class={['transition-transform', open && 'rotate-90']} />
                 <GitBranch />
-                <span class="shrink-0">{group.name}</span>
-                {#if group.head !== null}
-                  <span class="text-muted-foreground">{group.head}</span>
+                {#if group.ticket}
+                  <span class="shrink-0 text-muted-foreground">#{group.ticket.number}</span>
+                  <span class="truncate">{readableTitle(group.ticket.title)}</span>
+                {:else}
+                  <span class="shrink-0">{group.name}</span>
+                  {#if group.head !== null}
+                    <span class="text-muted-foreground">{group.head}</span>
+                  {/if}
                 {/if}
               </button>
             {/snippet}
@@ -190,7 +196,7 @@
         {#if open}
           <Sidebar.MenuSub class="mr-0 ml-2.5 pr-0 pl-1.5">
             {#each group.rows as row (rowKey(row))}
-              {@render sessionRow(row)}
+              {@render sessionRow(row, group.ticket)}
             {/each}
           </Sidebar.MenuSub>
         {/if}
