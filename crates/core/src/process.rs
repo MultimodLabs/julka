@@ -1,7 +1,9 @@
 use std::collections::VecDeque;
+use std::ffi::{OsStr, OsString};
 use std::future::Future;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -17,6 +19,33 @@ pub struct CommandSpec {
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub cwd: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandOutput {
+    pub success: bool,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+pub async fn run_to_end(program: &str, args: &[&OsStr], cwd: &Path) -> io::Result<CommandOutput> {
+    let mut command = Command::new(find_program(program, None, cwd));
+    command
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut wrapped = CommandWrap::from(command);
+    contain_process_tree(&mut wrapped);
+    hide_console(&mut wrapped);
+    wrapped.wrap(KillOnDrop);
+    let output = Box::into_pin(wrapped.spawn()?.wait_with_output()).await?;
+    Ok(CommandOutput {
+        success: output.status.success(),
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    })
 }
 
 pub trait AgentHandle: Send + 'static {
@@ -92,15 +121,27 @@ fn contain_process_tree(command: &mut CommandWrap) {
     command.wrap(process_wrap::tokio::JobObject);
 }
 
+#[cfg(unix)]
+fn hide_console(_command: &mut CommandWrap) {}
+
+#[cfg(windows)]
+fn hide_console(command: &mut CommandWrap) {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.wrap(process_wrap::tokio::CreationFlags(CREATE_NO_WINDOW));
+}
+
 fn resolve_program(command: &CommandSpec) -> PathBuf {
     let path = command
         .env
         .iter()
         .find(|(key, _)| is_path_variable(key))
-        .map(|(_, value)| value.into())
-        .or_else(|| std::env::var_os("PATH"));
-    which::which_in(&command.program, path, &command.cwd)
-        .unwrap_or_else(|_| command.program.clone().into())
+        .map(|(_, value)| value.into());
+    find_program(&command.program, path, &command.cwd)
+}
+
+fn find_program(program: &str, path: Option<OsString>, cwd: &Path) -> PathBuf {
+    let path = path.or_else(|| std::env::var_os("PATH"));
+    which::which_in(program, path, cwd).unwrap_or_else(|_| program.into())
 }
 
 #[cfg(unix)]
@@ -505,5 +546,35 @@ mod tests {
             SystemProcessRunner::default().stop_grace,
             Duration::from_secs(3)
         );
+    }
+
+    async fn short(program: &str, args: &[&str]) -> io::Result<CommandOutput> {
+        let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
+        run_to_end(program, &args, &std::env::temp_dir()).await
+    }
+
+    #[tokio::test]
+    async fn a_short_command_gives_what_it_printed() {
+        let output = short("git", &["--version"]).await.unwrap();
+
+        assert!(
+            output.success && output.stdout.starts_with("git version"),
+            "{output:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_short_command_that_fails_gives_its_complaint() {
+        let output = short("git", &["--no-such-option"]).await.unwrap();
+
+        assert!(
+            !output.success && output.stderr.contains("no-such-option"),
+            "{output:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_missing_short_command_is_an_error() {
+        assert!(short("julka-no-such-program", &[]).await.is_err());
     }
 }

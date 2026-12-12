@@ -1,9 +1,7 @@
-use tokio::process::Command;
+use std::ffi::OsStr;
 
 use super::ForgeError;
-
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use crate::process::run_to_end;
 
 pub trait TokenSource {
     fn token(&self) -> impl Future<Output = Result<String, ForgeError>> + Send;
@@ -29,19 +27,15 @@ impl TokenCommand {
 
 impl TokenSource for TokenCommand {
     async fn token(&self) -> Result<String, ForgeError> {
-        let mut command = Command::new(&self.program);
-        command.args(&self.args).kill_on_drop(true);
-        #[cfg(windows)]
-        command.creation_flags(CREATE_NO_WINDOW);
-        let output = command
-            .output()
+        let args: Vec<&OsStr> = self.args.iter().map(OsStr::new).collect();
+        let output = run_to_end(&self.program, &args, &std::env::temp_dir())
             .await
             .map_err(|error| ForgeError::NoToken(format!("{}: {error}", self.program)))?;
-        let printed = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if output.status.success() && !printed.is_empty() {
+        let printed = output.stdout.trim().to_string();
+        if output.success && !printed.is_empty() {
             Ok(printed)
         } else {
-            let complaint = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            let complaint = output.stderr.trim().to_string();
             Err(ForgeError::NoToken(if complaint.is_empty() {
                 format!("{} printed no token", self.program)
             } else {
