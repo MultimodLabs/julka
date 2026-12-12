@@ -42,7 +42,11 @@ impl TokenSource for TokenCommand {
             Ok(printed)
         } else {
             let complaint = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            Err(ForgeError::NoToken(complaint))
+            Err(ForgeError::NoToken(if complaint.is_empty() {
+                format!("{} printed no token", self.program)
+            } else {
+                complaint
+            }))
         }
     }
 }
@@ -92,6 +96,18 @@ mod tests {
         assert_eq!(
             (gh.program.as_str(), gh.args.join(" ")),
             ("gh", "auth token --hostname github.com".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_command_that_prints_nothing_says_so() {
+        let token = TokenCommand::new("git", &["config", "--global", "--get", "julka.nothing"])
+            .token()
+            .await;
+
+        assert_eq!(
+            token,
+            Err(ForgeError::NoToken("git printed no token".into()))
         );
     }
 }
