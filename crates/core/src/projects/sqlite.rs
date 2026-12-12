@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, Row, params};
 use rusqlite_migration::{M, Migrations};
 
 use crate::projects::{Project, ProjectRepository, StorageError, TicketBranch, TicketLinks};
@@ -18,6 +18,15 @@ const MIGRATION_STEPS: &[M<'static>] = &[
     ),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_STEPS);
+const LATEST_TICKET_BRANCHES: &str = "SELECT link.ticket, link.branch
+     FROM ticket_branches AS link
+     JOIN projects ON projects.id = link.project_id
+     WHERE projects.path = ?1
+       AND link.rowid = (
+           SELECT MAX(rowid) FROM ticket_branches
+           WHERE project_id = link.project_id AND ticket = link.ticket
+       )
+     ORDER BY link.ticket";
 
 pub struct SqliteProjects {
     connection: Mutex<Connection>,
@@ -86,25 +95,17 @@ impl TicketLinks for SqliteProjects {
 
     fn ticket_branches(&self, project: &str) -> Result<Vec<TicketBranch>, StorageError> {
         let connection = self.connection();
-        let mut query = connection.prepare(
-            "SELECT link.ticket, link.branch
-             FROM ticket_branches AS link
-             JOIN projects ON projects.id = link.project_id
-             WHERE projects.path = ?1
-               AND link.rowid = (
-                   SELECT MAX(rowid) FROM ticket_branches
-                   WHERE project_id = link.project_id AND ticket = link.ticket
-               )
-             ORDER BY link.ticket",
-        )?;
-        let links = query.query_map(params![Project::at(project).path], |row| {
-            Ok(TicketBranch {
-                ticket: row.get(0)?,
-                branch: row.get(1)?,
-            })
-        })?;
+        let mut query = connection.prepare(LATEST_TICKET_BRANCHES)?;
+        let links = query.query_map(params![Project::at(project).path], ticket_branch)?;
         Ok(links.collect::<Result<_, _>>()?)
     }
+}
+
+fn ticket_branch(row: &Row) -> rusqlite::Result<TicketBranch> {
+    Ok(TicketBranch {
+        ticket: row.get(0)?,
+        branch: row.get(1)?,
+    })
 }
 
 #[cfg(test)]
