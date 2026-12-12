@@ -5,8 +5,6 @@ import { liveStatus } from '#lib/workspace/activity.js';
 import { samePath } from '#lib/workspace/paths.js';
 import type { TicketStatus } from './ticket-status.js';
 
-export const TO_START_PREVIEW = 5;
-
 export type StartedTicket = { ticket: Ticket; status: TicketStatus };
 export type TicketSections = { started: StartedTicket[]; toStart: Ticket[] };
 
