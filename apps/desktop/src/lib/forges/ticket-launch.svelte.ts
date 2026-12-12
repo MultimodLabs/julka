@@ -1,10 +1,12 @@
-import type { Ticket, Worktree } from '#lib/bindings.js';
+import type { Ticket, TicketWork, Worktree } from '#lib/bindings.js';
 import type { TicketWorktrees } from '#lib/backend/backend.js';
+import type { TicketStatus } from './ticket-status.js';
 
 const FALLBACK_BASE = 'main';
 
 type Started = { draft: string };
 type Start = (project: string, worktree: Worktree) => Promise<Started>;
+type Opened = (project: string) => unknown;
 
 export class TicketLaunch {
   ticket = $state<Ticket | null>(null);
@@ -18,7 +20,8 @@ export class TicketLaunch {
 
   constructor(
     private readonly worktrees: TicketWorktrees,
-    private readonly start: Start
+    private readonly start: Start,
+    private readonly afterOpen: Opened
   ) {}
 
   async prepare(project: string, ticket: Ticket): Promise<void> {
@@ -41,8 +44,7 @@ export class TicketLaunch {
     this.failure = null;
     try {
       this.opened ??= await this.worktrees.open(project, ticket.number, this.base, this.branch);
-      const session = await this.start(project, this.opened);
-      session.draft = message(ticket);
+      await this.startOn(project, ticket, this.opened);
       this.ticket = null;
       this.opened = null;
     } catch (error) {
@@ -50,6 +52,32 @@ export class TicketLaunch {
     } finally {
       this.opening = false;
     }
+  }
+
+  act(project: string, ticket: Ticket, status: TicketStatus): Promise<void> {
+    return status.kind === 'new'
+      ? this.prepare(project, ticket)
+      : this.resume(project, ticket, status.work);
+  }
+
+  async resume(project: string, ticket: Ticket, work: TicketWork): Promise<void> {
+    if (this.opening) return;
+    this.plans++;
+    this.opening = true;
+    try {
+      const plan = await this.worktrees.plan(project, ticket);
+      const base = plan.base ?? FALLBACK_BASE;
+      const worktree = await this.worktrees.open(project, ticket.number, base, work.branch);
+      await this.startOn(project, ticket, worktree);
+    } finally {
+      this.opening = false;
+    }
+  }
+
+  private async startOn(project: string, ticket: Ticket, worktree: Worktree): Promise<void> {
+    const session = await this.start(project, worktree);
+    session.draft = message(ticket);
+    void this.afterOpen(project);
   }
 
   cancel(): void {

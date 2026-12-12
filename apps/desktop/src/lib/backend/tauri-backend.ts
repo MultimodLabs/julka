@@ -64,6 +64,9 @@ export const tauriTicketWorktrees: TicketWorktrees = {
   },
   open(project, ticket, base, branch) {
     return asError(commands.openTicket(project, ticket, base, branch));
+  },
+  work(project) {
+    return asError(commands.ticketWork(project));
   }
 };
 

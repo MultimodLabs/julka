@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FakeForgeLists } from '#lib/backend/fake-forge-lists.js';
+import { FakeTicketWorktrees } from '#lib/backend/fake-ticket-worktrees.js';
 import { ProjectLists } from './project-lists.svelte.js';
 
 const ticket = (number: number) => ({
@@ -18,8 +19,15 @@ const pull = (number: number) => ({
 
 function setup() {
   const backend = new FakeForgeLists();
-  return { backend, lists: new ProjectLists(backend) };
+  const worktrees = new FakeTicketWorktrees();
+  return { backend, worktrees, lists: new ProjectLists(backend, worktrees) };
 }
+
+const work = (number: number) => ({
+  ticket: number,
+  branch: `fix/#${number}-work`,
+  worktree: `/code/worktrees/sylius/fix-${number}-work`
+});
 
 describe('project lists', () => {
   it('shows the home tab of a project first', () => {
@@ -136,5 +144,87 @@ describe('project lists', () => {
       failure: 'the forge did not answer: timeout',
       loading: false
     });
+  });
+
+  it('gives a ticket opened in a worktree its progress', async () => {
+    const { backend, worktrees, lists } = setup();
+    backend.tickets_ = [ticket(1)];
+    worktrees.started('/code/sylius', [work(1)]);
+
+    await lists.show('/code/sylius', 'tickets');
+
+    expect(lists.statusOf('/code/sylius', ticket(1))).toEqual({ kind: 'working', work: work(1) });
+  });
+
+  it('tells a ticket is in review from the pull requests, even before their tab opens', async () => {
+    const { backend, worktrees, lists } = setup();
+    backend.tickets_ = [ticket(1)];
+    backend.pullRequests_ = [pull(1)];
+    worktrees.started('/code/sylius', [work(1)]);
+
+    await lists.show('/code/sylius', 'tickets');
+
+    expect(lists.statusOf('/code/sylius', ticket(1)).kind).toBe('review');
+  });
+
+  it('reloads the progress of tickets once one was opened', async () => {
+    const { backend, worktrees, lists } = setup();
+    backend.tickets_ = [ticket(1)];
+    await lists.show('/code/sylius', 'tickets');
+    worktrees.started('/code/sylius', [work(1)]);
+
+    await lists.reloadWork('/code/sylius');
+
+    expect(lists.statusOf('/code/sylius', ticket(1)).kind).toBe('working');
+  });
+
+  it('keeps the progress of tickets apart for each project', async () => {
+    const { backend, worktrees, lists } = setup();
+    backend.tickets_ = [ticket(1)];
+    worktrees.started('/code/sylius', [work(1)]);
+
+    await lists.show('/code/sylius', 'tickets');
+
+    expect(lists.statusOf('/code/stack', ticket(1))).toEqual({ kind: 'new' });
+  });
+
+  it('keeps the progress it knew when it cannot reload it', async () => {
+    const { backend, worktrees, lists } = setup();
+    backend.tickets_ = [ticket(1)];
+    worktrees.started('/code/sylius', [work(1)]);
+    await lists.show('/code/sylius', 'tickets');
+    worktrees.workFailure = 'the project list is unavailable: locked';
+
+    await lists.reloadWork('/code/sylius');
+
+    expect(lists.statusOf('/code/sylius', ticket(1)).kind).toBe('working');
+  });
+
+  it('keeps the latest progress when an older reload answers last', async () => {
+    const { backend, worktrees, lists } = setup();
+    backend.tickets_ = [ticket(1)];
+    const release = worktrees.hold();
+    const older = lists.show('/code/sylius', 'tickets');
+    worktrees.started('/code/sylius', [work(1)]);
+    await lists.reloadWork('/code/sylius');
+
+    release();
+    await older;
+
+    expect(lists.statusOf('/code/sylius', ticket(1)).kind).toBe('working');
+  });
+
+  it('reads the pull requests for the ticket progress without filling their tab', async () => {
+    const { backend, worktrees, lists } = setup();
+    backend.tickets_ = [ticket(1)];
+    backend.pullRequests_ = [pull(1)];
+    worktrees.started('/code/sylius', [work(1)]);
+
+    await lists.show('/code/sylius', 'tickets');
+
+    expect([
+      lists.statusOf('/code/sylius', ticket(1)).kind,
+      lists.pullRequestsOf('/code/sylius').items
+    ]).toEqual(['review', null]);
   });
 });
