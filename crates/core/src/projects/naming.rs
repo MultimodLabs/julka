@@ -21,6 +21,16 @@ pub fn worktree_path(project: &Path, branch: &str) -> PathBuf {
         .join(slug::slugify(branch))
 }
 
+pub fn ticket_of(branch: &str) -> Option<u32> {
+    let (_, rest) = branch.split_once("/#")?;
+    let digits = rest.split('-').next()?;
+    digits
+        .bytes()
+        .all(|byte| byte.is_ascii_digit())
+        .then(|| digits.parse().ok())
+        .flatten()
+}
+
 fn short(slug: &str) -> String {
     let words: Vec<&str> = slug
         .split('-')
@@ -91,5 +101,37 @@ mod tests {
             ),
             "fix/#12-syliuscorebundledependencyinjectioncompi"
         );
+    }
+
+    #[test]
+    fn a_ticket_branch_tells_its_ticket() {
+        assert_eq!(ticket_of("fix/#450-twighooks-rfc"), Some(450));
+    }
+
+    #[test]
+    fn a_ticket_branch_without_a_title_tells_its_ticket() {
+        assert_eq!(ticket_of("feat/#12"), Some(12));
+    }
+
+    #[test]
+    fn a_ticket_branch_names_tell_the_ticket_they_were_given() {
+        assert_eq!(
+            ticket_of(&ticket_branch("fix", 58846, "Validate credit memo")),
+            Some(58846)
+        );
+    }
+
+    #[test]
+    fn a_branch_outside_the_convention_tells_no_ticket() {
+        for branch in [
+            "main",
+            "fix/450-x",
+            "fix/#-x",
+            "fix/#45a-x",
+            "fix/#+45-x",
+            "#450-x",
+        ] {
+            assert_eq!(ticket_of(branch), None, "{branch}");
+        }
     }
 }

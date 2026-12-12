@@ -1,6 +1,7 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use super::{TicketBranch, Worktree, branch_place};
+use super::{TicketBranch, Worktree, branch_place, ticket_of};
 
 #[cfg_attr(
     feature = "bindings",
@@ -19,21 +20,41 @@ pub fn ticket_work(
     links: Vec<TicketBranch>,
     worktrees: &[Worktree],
 ) -> Vec<TicketWork> {
-    links
+    let mut work: Vec<TicketWork> = links
         .into_iter()
-        .filter_map(|link| {
-            let worktree = worktrees
-                .iter()
-                .find(|worktree| worktree.branch.as_deref() == Some(link.branch.as_str()))
-                .map(|worktree| worktree.path.clone());
-            let known = worktree.is_some() || branch_place(project, &link.branch).is_some();
-            known.then_some(TicketWork {
-                ticket: link.ticket,
-                branch: link.branch,
-                worktree,
-            })
-        })
-        .collect()
+        .filter_map(|link| linked_work(project, link, worktrees))
+        .collect();
+    let mut known: HashSet<u32> = work.iter().map(|work| work.ticket).collect();
+    work.extend(
+        worktrees
+            .iter()
+            .filter_map(named_work)
+            .filter(|work| known.insert(work.ticket)),
+    );
+    work.sort_by_key(|work| work.ticket);
+    work
+}
+
+fn linked_work(project: &Path, link: TicketBranch, worktrees: &[Worktree]) -> Option<TicketWork> {
+    let worktree = worktrees
+        .iter()
+        .find(|worktree| worktree.branch.as_deref() == Some(link.branch.as_str()))
+        .map(|worktree| worktree.path.clone());
+    let known = worktree.is_some() || branch_place(project, &link.branch).is_some();
+    known.then_some(TicketWork {
+        ticket: link.ticket,
+        branch: link.branch,
+        worktree,
+    })
+}
+
+fn named_work(worktree: &Worktree) -> Option<TicketWork> {
+    let branch = worktree.branch.as_deref()?;
+    Some(TicketWork {
+        ticket: ticket_of(branch)?,
+        branch: branch.to_string(),
+        worktree: Some(worktree.path.clone()),
+    })
 }
 
 #[cfg(test)]
@@ -129,5 +150,62 @@ mod tests {
         );
 
         assert_eq!(work[0].worktree, None);
+    }
+
+    #[test]
+    fn a_checkout_named_after_a_ticket_is_that_ticket_s_work() {
+        let (_root, project) = project();
+        let worktree = project.with_file_name("fix-450-hooks");
+
+        let work = ticket_work(&project, vec![], &[checkout(&worktree, "fix/#450-hooks")]);
+
+        assert_eq!(
+            work,
+            vec![TicketWork {
+                ticket: 450,
+                branch: "fix/#450-hooks".into(),
+                worktree: Some(worktree),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_linked_ticket_ignores_checkouts_merely_named_after_it() {
+        let (_root, project) = project();
+        git(&project, &["branch", "fix/#450-hooks"]);
+        let other = project.with_file_name("fix-450-other");
+
+        let work = ticket_work(
+            &project,
+            vec![link(450, "fix/#450-hooks")],
+            &[checkout(&other, "fix/#450-other")],
+        );
+
+        assert_eq!(
+            work,
+            vec![TicketWork {
+                ticket: 450,
+                branch: "fix/#450-hooks".into(),
+                worktree: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn tickets_are_given_in_order_of_number() {
+        let (_root, project) = project();
+        git(&project, &["branch", "fix/#450-hooks"]);
+        let worktree = project.with_file_name("fix-12-typo");
+
+        let work = ticket_work(
+            &project,
+            vec![link(450, "fix/#450-hooks")],
+            &[checkout(&worktree, "fix/#12-typo")],
+        );
+
+        assert_eq!(
+            work.iter().map(|work| work.ticket).collect::<Vec<_>>(),
+            vec![12, 450]
+        );
     }
 }
