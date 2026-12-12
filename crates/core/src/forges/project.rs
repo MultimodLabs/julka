@@ -28,11 +28,15 @@ where
         client.pull_requests(&address).await
     }
 
-    async fn reach(&self, project: &Path) -> Result<(C::Client, ForgeAddress), ForgeError> {
+    pub async fn locate(&self, project: &Path) -> Option<ForgeAddress> {
         let locator = self.locator.clone();
         let project = project.to_path_buf();
         let located = tokio::task::spawn_blocking(move || locator.locate(&project)).await;
-        let address = located.ok().flatten().ok_or(ForgeError::NoForge)?;
+        located.ok().flatten()
+    }
+
+    async fn reach(&self, project: &Path) -> Result<(C::Client, ForgeAddress), ForgeError> {
+        let address = self.locate(project).await.ok_or(ForgeError::NoForge)?;
         let client = self.connector.connect(&address.forge).await?;
         Ok((client, address))
     }
@@ -156,5 +160,12 @@ mod tests {
             forge.pull_requests(&project()).await,
             Err(ForgeError::Unsupported("gitlab.acseo.co".into()))
         );
+    }
+
+    #[tokio::test]
+    async fn locates_the_forge_of_a_project() {
+        let forge = ProjectForge::new(Located(Some(sylius())), Connect(Ok(listing())));
+
+        assert_eq!(forge.locate(&project()).await, Some(sylius()));
     }
 }
