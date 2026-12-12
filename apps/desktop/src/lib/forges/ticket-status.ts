@@ -26,5 +26,5 @@ export function statusLabels(status: TicketStatus): StatusLabels {
   if (status.kind === 'new') return { badge: null, action: 'Start' };
   const action = status.work.worktree === null ? 'Resume' : 'Open';
   if (status.kind === 'review') return { badge: `PR #${status.pullRequest.number}`, action };
-  return { badge: status.kind === 'working' ? 'In progress' : 'Branch only', action };
+  return { badge: null, action };
 }
