@@ -3,6 +3,7 @@ use serde::Deserialize;
 
 use super::{ForgeAddress, ForgeClient, ForgeError, PullRequest, Ticket};
 
+const GHOST: &str = "ghost";
 const API: &str = "https://api.github.com";
 const OPEN: [(&str, &str); 2] = [("state", "open"), ("per_page", "100")];
 
@@ -54,7 +55,7 @@ impl ForgeClient for GitHub {
 struct Item {
     number: u32,
     title: String,
-    user: User,
+    user: Option<User>,
     created_at: String,
     html_url: String,
     pull_request: Option<serde::de::IgnoredAny>,
@@ -70,7 +71,7 @@ impl Item {
         Ticket {
             number: self.number,
             title: self.title,
-            author: self.user.login,
+            author: author(self.user),
             opened_at: self.created_at,
             url: self.html_url,
         }
@@ -80,11 +81,15 @@ impl Item {
         PullRequest {
             number: self.number,
             title: self.title,
-            author: self.user.login,
+            author: author(self.user),
             opened_at: self.created_at,
             url: self.html_url,
         }
     }
+}
+
+fn author(user: Option<User>) -> String {
+    user.map_or_else(|| GHOST.to_string(), |user| user.login)
 }
 
 fn failed(error: octocrab::Error) -> ForgeError {
@@ -239,5 +244,26 @@ mod tests {
         let pulls = github(&server).await.pull_requests(&sylius()).await;
 
         assert!(matches!(pulls, Err(ForgeError::Failed(_))), "{pulls:?}");
+    }
+
+    #[tokio::test]
+    async fn an_item_without_an_author_is_kept() {
+        let server = MockServer::start().await;
+        let mut orphan = item(19300, "Opened by a deleted account");
+        orphan["user"] = serde_json::Value::Null;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([orphan])))
+            .mount(&server)
+            .await;
+
+        let pulls = github(&server).await.pull_requests(&sylius()).await;
+
+        assert_eq!(
+            pulls.map(|pulls| pulls
+                .into_iter()
+                .map(|pull| pull.author)
+                .collect::<Vec<_>>()),
+            Ok(vec!["ghost".to_string()])
+        );
     }
 }
