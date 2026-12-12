@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use octocrab::{Octocrab, Page};
@@ -37,7 +38,10 @@ impl GitHub {
             .get(route, Some(&OPEN))
             .await
             .map_err(failed)?;
-        self.octocrab.all_pages(first).await.map_err(failed)
+        let mut items = self.octocrab.all_pages(first).await.map_err(failed)?;
+        let mut seen = HashSet::new();
+        items.retain(|item| seen.insert(item.number));
+        Ok(items)
     }
 }
 
@@ -216,6 +220,44 @@ mod tests {
                 .map(|pull| pull.number)
                 .collect::<Vec<_>>()),
             Ok(vec![1, 2])
+        );
+    }
+
+    #[tokio::test]
+    async fn an_item_shifted_onto_the_next_page_is_listed_once() {
+        let server = MockServer::start().await;
+        let next = format!(
+            "<{}/repos/Sylius/Sylius/pulls?page=2>; rel=\"next\"",
+            server.uri()
+        );
+        Mock::given(method("GET"))
+            .and(path("/repos/Sylius/Sylius/pulls"))
+            .and(query_param("page", "2"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!([item(2, "Second"), item(3, "Third")])),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/repos/Sylius/Sylius/pulls"))
+            .and(query_param("state", "open"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("link", next.as_str())
+                    .set_body_json(json!([item(1, "First"), item(2, "Second")])),
+            )
+            .mount(&server)
+            .await;
+
+        let pulls = github(&server).await.pull_requests(&sylius()).await;
+
+        assert_eq!(
+            pulls.map(|pulls| pulls
+                .into_iter()
+                .map(|pull| pull.number)
+                .collect::<Vec<_>>()),
+            Ok(vec![1, 2, 3])
         );
     }
 
