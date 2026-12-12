@@ -10,7 +10,16 @@
   import ProjectSessions from '#lib/components/projects/ProjectSessions.svelte';
   import ProjectView from '#lib/components/projects/ProjectView.svelte';
   import type { SessionId } from '#lib/bindings.js';
-  import { useBrowser, useFolders, useForges, useLists, useWorkspace } from '#lib/context.js';
+  import {
+    useBrowser,
+    useFolders,
+    useForges,
+    useLists,
+    useTicketLaunch,
+    useWorkspace
+  } from '#lib/context.js';
+  import TicketLaunchDialog from '#lib/components/forges/TicketLaunchDialog.svelte';
+  import type { Ticket } from '#lib/bindings.js';
   import * as Resizable from '#lib/components/ui/resizable/index.js';
   import { matching, showsSessions } from '#lib/workspace/search.js';
   import { currentPlatform, togglesSidebar } from '#lib/layout/shortcuts.js';
@@ -22,6 +31,7 @@
   const forges = useForges();
   const lists = useLists();
   const browser = useBrowser();
+  const ticketLaunch = useTicketLaunch();
 
   let failure = $state<string | null>(null);
   let query = $state('');
@@ -68,6 +78,10 @@
     }
   });
 
+  function startOnTicket(project: string, ticket: Ticket) {
+    void attempt(() => ticketLaunch.prepare(project, ticket));
+  }
+
   function openInBrowser(url: string) {
     void attempt(() => browser.open(url));
   }
@@ -112,6 +126,8 @@
 </script>
 
 <svelte:window onkeydown={onKeydown} />
+
+<TicketLaunchDialog launch={ticketLaunch} />
 
 <Resizable.PaneGroup direction="horizontal" autoSaveId="julka-sidebar">
   <Resizable.Pane
@@ -224,6 +240,7 @@
               {forge}
               {lists}
               onOpen={openInBrowser}
+              onStartTicket={(ticket: Ticket) => startOnTicket(project.path, ticket)}
               home={projectView}
             />
           {:else}

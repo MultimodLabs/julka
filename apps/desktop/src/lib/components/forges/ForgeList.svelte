@@ -1,9 +1,10 @@
 <script lang="ts">
   import * as Alert from '#lib/components/ui/alert/index.js';
   import * as Empty from '#lib/components/ui/empty/index.js';
+  import * as Item from '#lib/components/ui/item/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import { Spinner } from '#lib/components/ui/spinner/index.js';
-  import { ago } from '#lib/forges/ago.js';
+  import { formatDistanceStrict } from 'date-fns';
   import type { Listing } from '#lib/forges/project-lists.svelte.js';
   import type { PullRequest, Ticket } from '#lib/bindings.js';
 
@@ -11,12 +12,14 @@
     listing,
     nothing,
     onOpen,
-    onRefresh
+    onRefresh,
+    onStart
   }: {
     listing: Listing<Ticket | PullRequest>;
     nothing: string;
     onOpen: (url: string) => void;
     onRefresh: () => void;
+    onStart?: (item: Ticket | PullRequest) => void;
   } = $props();
 </script>
 
@@ -42,24 +45,27 @@
       </Empty.Header>
     </Empty.Root>
   {:else if listing.items}
-    <ul class="min-h-0 flex-1 overflow-y-auto px-1">
+    <Item.Group class="min-h-0 flex-1 gap-0 overflow-y-auto px-1">
       {#each listing.items as item (item.number)}
-        <li>
-          <Button
-            variant="ghost"
-            class="h-auto w-full flex-col items-start gap-0.5 px-2 py-1.5 text-left"
-            onclick={() => onOpen(item.url)}
-          >
-            <span class="w-full truncate">
-              <span class="text-muted-foreground">#{item.number}</span>
-              {item.title}
-            </span>
-            <span class="text-xs text-muted-foreground">
-              {item.author} · {ago(item.openedAt, new Date())}
-            </span>
-          </Button>
-        </li>
+        <Item.Root size="xs" role="listitem">
+          <Item.Content class="min-w-0">
+            <Item.Title class="w-full">
+              <button class="truncate text-left hover:underline" onclick={() => onOpen(item.url)}>
+                <span class="text-muted-foreground">#{item.number}</span>
+                {item.title}
+              </button>
+            </Item.Title>
+            <Item.Description>
+              {item.author} · {formatDistanceStrict(item.openedAt, new Date(), { addSuffix: true })}
+            </Item.Description>
+          </Item.Content>
+          {#if onStart}
+            <Item.Actions>
+              <Button variant="outline" size="sm" onclick={() => onStart(item)}>Start</Button>
+            </Item.Actions>
+          {/if}
+        </Item.Root>
       {/each}
-    </ul>
+    </Item.Group>
   {/if}
 </div>

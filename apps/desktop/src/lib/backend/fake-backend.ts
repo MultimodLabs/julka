@@ -16,6 +16,7 @@ export class FakeBackend implements Backend {
   listed: string[] = [];
   orders: { session: SessionId; order: SessionOrder }[] = [];
   failure: string | null = null;
+  listFailure: string | null = null;
   private listener: ((updates: SessionUpdate[]) => void) | null = null;
 
   projects: string[] = [];
@@ -35,6 +36,7 @@ export class FakeBackend implements Backend {
   async listSessions(workingDir: string): Promise<ProjectHistory> {
     this.listed.push(workingDir);
     await this.settle();
+    if (this.listFailure !== null) throw new Error(this.listFailure);
     return { worktrees: this.worktrees, sessions: this.pastSessions };
   }
 

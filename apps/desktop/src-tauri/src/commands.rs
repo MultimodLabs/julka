@@ -6,7 +6,10 @@ use julka_core::forges::{
     ForgeAddress, GitHubConnector, GitOrigin, ProjectForge, PullRequest, Ticket, TokenCommand,
 };
 use julka_core::process::SystemProcessRunner;
-use julka_core::projects::{GitWorktrees, Project, ProjectRepository, Worktree, WorktreeSource};
+use julka_core::projects::{
+    GitWorktreeManager, GitWorktrees, Project, ProjectRepository, TicketPlan, Worktree,
+    WorktreeSource, open_ticket_worktree, plan_ticket_worktree,
+};
 use julka_core::providers::AgentProfile;
 use tauri::State;
 
@@ -165,4 +168,27 @@ pub async fn forge_pull_requests(
         .pull_requests(Path::new(&path))
         .await
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn plan_ticket(path: String, number: u32, title: String) -> Result<TicketPlan, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        plan_ticket_worktree(Path::new(&path), number, &title)
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn open_ticket(path: String, base: String, branch: String) -> Result<Worktree, String> {
+    open_ticket_worktree(
+        &GitWorktreeManager::default(),
+        Path::new(&path),
+        &base,
+        &branch,
+    )
+    .await
+    .map_err(|error| error.to_string())
 }

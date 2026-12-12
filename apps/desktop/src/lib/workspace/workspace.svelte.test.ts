@@ -912,6 +912,33 @@ describe('workspace', () => {
     expect(setup().workspace.location).toBeNull();
   });
 
+  it('starts a session in a worktree it just created and lists that worktree', async () => {
+    const { backend, workspace } = setup();
+    await workspace.addProject('/code/julka');
+    await settled();
+    const created = { path: '/code/worktrees/julka/fix-1-x', branch: 'fix/#1-x', main: false };
+    backend.worktrees = [created];
+
+    await workspace.startClaudeInNew('/code/julka', created);
+
+    expect(backend.started.map((start) => start.workingDir)).toEqual([
+      '/code/worktrees/julka/fix-1-x'
+    ]);
+    expect(workspace.groupsOf('/code/julka').map((group) => group.folder)).toContain(created.path);
+  });
+
+  it('starts a session in a worktree it just created even when the history cannot load', async () => {
+    const { backend, workspace } = setup();
+    await workspace.addProject('/code/julka');
+    await settled();
+    backend.listFailure = 'claude not found';
+    const created = { path: '/code/worktrees/julka/fix-1-x', branch: 'fix/#1-x', main: false };
+
+    await workspace.startClaudeInNew('/code/julka', created);
+
+    expect(backend.started.map((start) => start.workingDir)).toEqual([created.path]);
+  });
+
   it('starts no session in a folder that is not a worktree of the project', async () => {
     const { backend, workspace } = setup();
     backend.worktrees = [{ path: '/code/julka/worktrees/56064', branch: null, main: false }];

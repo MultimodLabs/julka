@@ -1,6 +1,6 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { ProjectStore } from '#lib/backend/backend.js';
-import type { PastSession, Project, SessionId } from '#lib/bindings.js';
+import type { PastSession, Project, SessionId, Worktree } from '#lib/bindings.js';
 import type { SessionRegistry } from '#lib/sessions/registry.svelte.js';
 import type { Session } from '#lib/sessions/session.svelte.js';
 import { OpenSessions } from './open-sessions.svelte.js';
@@ -258,6 +258,12 @@ export class Workspace {
     return resume === null
       ? this.launch(project.path, null)
       : this.resume(project.path, this.pastSession(project.path, resume));
+  }
+
+  startClaudeInNew(path: string, worktree: Worktree): Promise<Session> {
+    this.history.remember(path, worktree);
+    void this.history.refresh(path);
+    return this.startClaudeIn(path, worktree.path);
   }
 
   async startClaudeIn(path: string, folder: string): Promise<Session> {

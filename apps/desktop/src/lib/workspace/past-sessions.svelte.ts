@@ -21,6 +21,13 @@ export class PastSessions {
     return this.past.get(path)?.find((past) => past.id === id);
   }
 
+  remember(path: string, worktree: Worktree): void {
+    const known = this.worktrees.get(path) ?? [];
+    if (!known.some((seen) => seen.path === worktree.path)) {
+      this.worktrees.set(path, [...known, worktree]);
+    }
+  }
+
   worktreesOf(path: string): Worktree[] {
     return this.worktrees.get(path) ?? [];
   }
