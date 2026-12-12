@@ -6,6 +6,8 @@ use tokio::process::Command;
 
 use super::Worktree;
 
+const END_OF_OPTIONS: &str = "--end-of-options";
+
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -14,6 +16,15 @@ pub struct NewWorktree {
     pub path: PathBuf,
     pub branch: String,
     pub base: String,
+}
+
+pub trait RemoteBranches {
+    fn fetch(
+        &self,
+        project: &Path,
+        remote: &str,
+        branch: &str,
+    ) -> impl Future<Output = Result<(), WorktreeError>> + Send;
 }
 
 pub trait WorktreeManager {
@@ -76,6 +87,18 @@ impl GitWorktreeManager {
     }
 }
 
+impl RemoteBranches for GitWorktreeManager {
+    async fn fetch(&self, project: &Path, remote: &str, branch: &str) -> Result<(), WorktreeError> {
+        let args = [
+            OsStr::new("fetch"),
+            OsStr::new(END_OF_OPTIONS),
+            OsStr::new(remote),
+            OsStr::new(branch),
+        ];
+        self.run(project, &args).await
+    }
+}
+
 impl WorktreeManager for GitWorktreeManager {
     async fn create(
         &self,
@@ -87,6 +110,7 @@ impl WorktreeManager for GitWorktreeManager {
             OsStr::new("add"),
             OsStr::new("-b"),
             OsStr::new(&worktree.branch),
+            OsStr::new(END_OF_OPTIONS),
             worktree.path.as_os_str(),
             OsStr::new(&worktree.base),
         ];
@@ -201,6 +225,79 @@ mod tests {
                 "git could not run: No such file or directory",
                 "git refused: invalid reference: release",
             ]
+        );
+    }
+
+    fn clone_of_a_remote() -> (TempDir, PathBuf, PathBuf) {
+        let (root, upstream) = repository();
+        let project = root.path().canonicalize().unwrap().join("clone");
+        git(
+            root.path(),
+            &["clone", "-q", upstream.to_str().unwrap(), "clone"],
+        );
+        (root, upstream, project)
+    }
+
+    fn head_of(repository: &Path, reference: &str) -> String {
+        let output = std::process::Command::new("git")
+            .args(["-C", repository.to_str().unwrap(), "rev-parse", reference])
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    }
+
+    #[tokio::test]
+    async fn fetching_brings_the_latest_commit_of_the_base() {
+        let (_root, upstream, project) = clone_of_a_remote();
+        git(&upstream, &["commit", "-q", "--allow-empty", "-m", "later"]);
+
+        GitWorktreeManager::default()
+            .fetch(&project, "origin", "main")
+            .await
+            .unwrap();
+
+        assert_eq!(head_of(&project, "origin/main"), head_of(&upstream, "main"));
+    }
+
+    #[tokio::test]
+    async fn fetching_an_unknown_branch_is_refused() {
+        let (_root, _upstream, project) = clone_of_a_remote();
+
+        let fetched = GitWorktreeManager::default()
+            .fetch(&project, "origin", "release")
+            .await;
+
+        assert!(
+            matches!(fetched, Err(WorktreeError::Refused(_))),
+            "{fetched:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_base_that_looks_like_an_option_is_not_one() {
+        let (_root, main) = repository();
+
+        let created = GitWorktreeManager::default()
+            .create(&main, &new_worktree(&main, "fix/#1-x", "--no-checkout"))
+            .await;
+
+        assert!(
+            matches!(created, Err(WorktreeError::Refused(_))),
+            "{created:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_branch_to_fetch_that_looks_like_an_option_is_not_one() {
+        let (_root, _upstream, project) = clone_of_a_remote();
+
+        let fetched = GitWorktreeManager::default()
+            .fetch(&project, "origin", "--dry-run")
+            .await;
+
+        assert!(
+            matches!(fetched, Err(WorktreeError::Refused(_))),
+            "{fetched:?}"
         );
     }
 }
