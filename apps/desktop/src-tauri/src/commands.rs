@@ -191,12 +191,13 @@ pub async fn open_ticket(
     projects: State<'_, AppProjects>,
     path: String,
     number: u32,
+    title: String,
     base: String,
     branch: String,
 ) -> Result<Worktree, String> {
     let git = GitWorktreeManager::default();
     tickets(&git, projects.repository()?)
-        .start(Path::new(&path), number, &base, &branch)
+        .start(Path::new(&path), number, &title, &base, &branch)
         .await
         .map_err(|error| error.to_string())
 }

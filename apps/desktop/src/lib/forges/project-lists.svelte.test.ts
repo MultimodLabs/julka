@@ -26,6 +26,7 @@ function setup() {
 const work = (number: number) => ({
   ticket: number,
   branch: `fix/#${number}-work`,
+  title: `Ticket ${number}`,
   worktree: `/code/worktrees/sylius/fix-${number}-work`
 });
 
