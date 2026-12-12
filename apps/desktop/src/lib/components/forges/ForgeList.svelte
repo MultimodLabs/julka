@@ -34,7 +34,8 @@
     <Alert.Root variant="destructive" class="mx-3 w-auto">
       <Alert.Description>{listing.failure}</Alert.Description>
     </Alert.Root>
-  {:else if listing.items?.length === 0}
+  {/if}
+  {#if listing.items?.length === 0}
     <Empty.Root>
       <Empty.Header>
         <Empty.Description>{nothing}</Empty.Description>
