@@ -8,8 +8,8 @@ use julka_core::forges::{
 };
 use julka_core::process::SystemProcessRunner;
 use julka_core::projects::{
-    GitWorktreeManager, GitWorktrees, Project, ProjectRepository, TicketLinks, TicketPlan,
-    Worktree, WorktreeSource, open_ticket_worktree, plan_ticket_worktree,
+    GitWorktreeManager, GitWorktrees, Project, ProjectRepository, ProjectTickets, TicketLinks,
+    TicketPlan, TicketWork, Worktree, WorktreeSource, plan_ticket_worktree,
 };
 use julka_core::providers::AgentProfile;
 use tauri::State;
@@ -194,23 +194,32 @@ pub async fn open_ticket(
     base: String,
     branch: String,
 ) -> Result<Worktree, String> {
-    let project = PathBuf::from(&path);
-    let listed = project.clone();
-    let worktrees = tauri::async_runtime::spawn_blocking(move || GitWorktrees.worktrees(&listed))
+    let git = GitWorktreeManager::default();
+    tickets(&git, projects.repository()?)
+        .start(Path::new(&path), number, &base, &branch)
         .await
-        .map_err(|error| error.to_string())?;
-    let worktree = open_ticket_worktree(
-        &GitWorktreeManager::default(),
-        &project,
-        &worktrees,
-        &base,
-        &branch,
-    )
-    .await
-    .map_err(|error| error.to_string())?;
-    projects
-        .repository()?
-        .link_ticket(&path, number, &branch)
-        .map_err(|error| error.to_string())?;
-    Ok(worktree)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn ticket_work(
+    projects: State<'_, AppProjects>,
+    path: String,
+) -> Result<Vec<TicketWork>, String> {
+    let git = GitWorktreeManager::default();
+    tickets(&git, projects.repository()?)
+        .work(Path::new(&path))
+        .map_err(|error| error.to_string())
+}
+
+fn tickets<'a>(
+    git: &'a GitWorktreeManager,
+    links: &'a Repository,
+) -> ProjectTickets<'a, GitWorktreeManager, GitWorktrees, dyn ProjectStore> {
+    ProjectTickets {
+        git,
+        worktrees: &GitWorktrees,
+        links: links.as_ref(),
+    }
 }
