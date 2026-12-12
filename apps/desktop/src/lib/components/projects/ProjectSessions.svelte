@@ -6,6 +6,8 @@
   import { rowTitle } from '#lib/workspace/search.js';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import Plus from '@lucide/svelte/icons/plus';
+  import Trash from '@lucide/svelte/icons/trash-2';
+  import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
   import X from '@lucide/svelte/icons/x';
   import SessionIcon from '#lib/components/SessionIcon.svelte';
   import * as Sidebar from '#lib/components/ui/sidebar/index.js';
@@ -28,7 +30,8 @@
     onClose,
     onOpenPast,
     onOpenWorktree,
-    onNewSessionIn
+    onNewSessionIn,
+    onRemoveWorktree
   }: {
     groups: SessionGroup[];
     searching: boolean;
@@ -44,12 +47,15 @@
     onOpenPast: (session: string) => void;
     onOpenWorktree: (folder: string) => void;
     onNewSessionIn: (folder: string) => void;
+    onRemoveWorktree: (folder: string) => void;
   } = $props();
 
   const hoverAction =
     "absolute top-1 right-1 size-5 text-muted-foreground opacity-0 focus-visible:opacity-100 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground dark:hover:bg-sidebar-accent [&_svg:not([class*='size-'])]:size-3.5";
   const folding = new Folding();
   let othersOpen = $state(false);
+  let removing = $state<SessionGroup | null>(null);
+  let confirming = $state(false);
   const context = $derived({ searching, selectedSession, selectedPast });
 
   function rowKey(row: SessionRow): string {
@@ -142,7 +148,7 @@
           size="md"
           class={[
             'w-full pl-7',
-            group.head !== null && 'group-focus-within/worktree:pr-7 group-hover/worktree:pr-7'
+            group.head !== null && 'group-focus-within/worktree:pr-14 group-hover/worktree:pr-14'
           ]}
         >
           {#snippet child({ props })}
@@ -181,6 +187,21 @@
           <ChevronRight class={['transition-transform', open && 'rotate-90']} />
         </Button>
         {#if group.head !== null}
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            class={[
+              hoverAction,
+              'right-7 group-focus-within/worktree:opacity-100 group-hover/worktree:opacity-100'
+            ]}
+            title="Remove the worktree {group.name}"
+            onclick={() => {
+              removing = group;
+              confirming = true;
+            }}
+          >
+            <Trash />
+          </Button>
           <Button
             variant="ghost"
             size="icon-xs"
@@ -257,3 +278,26 @@
     {/if}
   {/if}
 </Sidebar.MenuSub>
+
+<AlertDialog.Root bind:open={confirming}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Remove the worktree {removing?.name}?</AlertDialog.Title>
+      <AlertDialog.Description>
+        Its folder is deleted and its running agents are stopped. Its branch and commits stay, so
+        the work can be resumed. If it holds uncommitted changes, git refuses and nothing changes.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action
+        onclick={() => {
+          if (removing?.folder) onRemoveWorktree(removing.folder);
+          confirming = false;
+        }}
+      >
+        Remove
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

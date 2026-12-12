@@ -260,6 +260,15 @@ export class Workspace {
       : this.resume(project.path, this.pastSession(project.path, resume));
   }
 
+  async removeWorktree(path: string, folder: string): Promise<void> {
+    const working = this.sessionsOf(path).filter((session) => samePath(session.workingDir, folder));
+    await this.store.removeWorktree(path, folder);
+    for (const session of working) {
+      await this.stopAndForget(session.id);
+    }
+    await this.refreshPast(path);
+  }
+
   async openWorktree(path: string, folder: string): Promise<void> {
     const worktree = this.history.worktreesOf(path).find((known) => samePath(known.path, folder));
     if (worktree === undefined) {

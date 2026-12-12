@@ -35,6 +35,7 @@ export interface ProjectStore {
   list(): Promise<Project[]>;
   add(path: string): Promise<Project>;
   remove(path: string): Promise<void>;
+  removeWorktree(project: string, folder: string): Promise<void>;
 }
 
 export interface ForgeLocator {

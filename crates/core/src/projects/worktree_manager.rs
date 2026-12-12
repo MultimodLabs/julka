@@ -37,6 +37,12 @@ pub trait WorktreeManager {
         path: &Path,
         branch: &str,
     ) -> impl Future<Output = Result<Worktree, WorktreeError>> + Send;
+
+    fn remove(
+        &self,
+        project: &Path,
+        path: &Path,
+    ) -> impl Future<Output = Result<(), WorktreeError>> + Send;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,6 +139,16 @@ impl WorktreeManager for GitWorktreeManager {
         ];
         self.run(project, &args).await?;
         Ok(added(path, branch))
+    }
+
+    async fn remove(&self, project: &Path, path: &Path) -> Result<(), WorktreeError> {
+        let args = [
+            OsStr::new("worktree"),
+            OsStr::new("remove"),
+            OsStr::new(END_OF_OPTIONS),
+            path.as_os_str(),
+        ];
+        self.run(project, &args).await
     }
 }
 
@@ -282,6 +298,51 @@ mod tests {
             "{checked_out:?}"
         );
         assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn removes_a_worktree_and_keeps_its_branch() {
+        let (_root, main) = repository();
+        let manager = GitWorktreeManager::default();
+        let wanted = new_worktree(&main, "fix/#1-x", "main");
+        manager.create(&main, &wanted).await.unwrap();
+
+        let removed = manager.remove(&main, &wanted.path).await;
+
+        assert_eq!(removed, Ok(()));
+        assert!(!wanted.path.exists());
+        git(&main, &["rev-parse", "--verify", "-q", "fix/#1-x"]);
+    }
+
+    #[tokio::test]
+    async fn a_worktree_with_uncommitted_work_is_kept() {
+        let (_root, main) = repository();
+        let manager = GitWorktreeManager::default();
+        let wanted = new_worktree(&main, "fix/#1-x", "main");
+        manager.create(&main, &wanted).await.unwrap();
+        std::fs::write(wanted.path.join("draft.txt"), "work").unwrap();
+
+        let removed = manager.remove(&main, &wanted.path).await;
+
+        assert!(
+            matches!(&removed, Err(WorktreeError::Refused(reason)) if reason.contains("draft.txt") || reason.contains("untracked")),
+            "{removed:?}"
+        );
+        assert!(wanted.path.join("draft.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn a_worktree_to_remove_that_looks_like_an_option_is_not_one() {
+        let (_root, main) = repository();
+
+        let removed = GitWorktreeManager::default()
+            .remove(&main, Path::new("--force"))
+            .await;
+
+        assert!(
+            matches!(removed, Err(WorktreeError::Refused(_))),
+            "{removed:?}"
+        );
     }
 
     #[tokio::test]

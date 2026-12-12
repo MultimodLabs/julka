@@ -19,6 +19,7 @@ export const commands = {
 	planTicket: (path: string, number: number, title: string, options?: InvokeOptions) => __TAURI_INVOKE<TicketPlan>("plan_ticket", { path, number, title }, options),
 	openTicket: (path: string, number: number, title: string, base: string, branch: string, options?: InvokeOptions) => __TAURI_INVOKE<Worktree>("open_ticket", { path, number, title, base, branch }, options),
 	ticketWork: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<TicketWork[]>("ticket_work", { path }, options),
+	removeWorktree: (path: string, folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_worktree", { path, folder }, options),
 	quit: (options?: InvokeOptions) => __TAURI_INVOKE<null>("quit", undefined, options),
 };
 
