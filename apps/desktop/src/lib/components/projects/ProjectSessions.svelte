@@ -27,6 +27,7 @@
     onOpen,
     onClose,
     onOpenPast,
+    onOpenWorktree,
     onNewSessionIn
   }: {
     groups: SessionGroup[];
@@ -41,6 +42,7 @@
     onOpen: (session: SessionId) => void;
     onClose: (session: SessionId) => void;
     onOpenPast: (session: string) => void;
+    onOpenWorktree: (folder: string) => void;
     onNewSessionIn: (folder: string) => void;
   } = $props();
 
@@ -139,7 +141,7 @@
         <Sidebar.MenuSubButton
           size="md"
           class={[
-            'w-full',
+            'w-full pl-7',
             group.head !== null && 'group-focus-within/worktree:pr-7 group-hover/worktree:pr-7'
           ]}
         >
@@ -147,11 +149,9 @@
             <button
               {...props}
               title={group.head === null ? folder : `${folder} · ${group.head}`}
-              aria-expanded={open}
               disabled={searching}
-              onclick={() => folding.toggle(group, context)}
+              onclick={() => onOpenWorktree(folder)}
             >
-              <ChevronRight class={['transition-transform', open && 'rotate-90']} />
               {#if status}
                 <SessionIcon {status} />
               {:else}
@@ -169,6 +169,17 @@
             </button>
           {/snippet}
         </Sidebar.MenuSubButton>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          class="absolute top-1 left-1 size-5 text-muted-foreground"
+          aria-expanded={open}
+          title={open ? 'Hide the sessions' : 'Show the sessions'}
+          disabled={searching}
+          onclick={() => folding.toggle(group, context)}
+        >
+          <ChevronRight class={['transition-transform', open && 'rotate-90']} />
+        </Button>
         {#if group.head !== null}
           <Button
             variant="ghost"
