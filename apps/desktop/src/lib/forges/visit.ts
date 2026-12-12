@@ -8,6 +8,6 @@ export async function visit(
 ): Promise<void> {
   await forges.locate(project);
   if (forges.of(project)) {
-    await lists.revisit(project);
+    await Promise.all([lists.revisit(project), lists.reloadWork(project)]);
   }
 }

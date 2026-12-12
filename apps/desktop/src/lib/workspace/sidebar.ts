@@ -7,11 +7,14 @@ export type SessionRow =
   | { kind: 'past'; past: PastSession }
   | { kind: 'starting'; start: number; folder: string };
 
+export type TicketLabel = { number: number; title: string };
+
 export type SessionGroup = {
   folder: string | null;
   name: string;
   head: string | null;
   rows: SessionRow[];
+  ticket?: TicketLabel;
 };
 
 export type StartingRow = Extract<SessionRow, { kind: 'starting' }>;
