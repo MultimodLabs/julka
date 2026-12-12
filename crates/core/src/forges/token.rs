@@ -2,6 +2,9 @@ use tokio::process::Command;
 
 use super::ForgeError;
 
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 pub trait TokenSource {
     fn token(&self) -> impl Future<Output = Result<String, ForgeError>> + Send;
 }
@@ -26,9 +29,11 @@ impl TokenCommand {
 
 impl TokenSource for TokenCommand {
     async fn token(&self) -> Result<String, ForgeError> {
-        let output = Command::new(&self.program)
-            .args(&self.args)
-            .kill_on_drop(true)
+        let mut command = Command::new(&self.program);
+        command.args(&self.args).kill_on_drop(true);
+        #[cfg(windows)]
+        command.creation_flags(CREATE_NO_WINDOW);
+        let output = command
             .output()
             .await
             .map_err(|error| ForgeError::NoToken(format!("{}: {error}", self.program)))?;
