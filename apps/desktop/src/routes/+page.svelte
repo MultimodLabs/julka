@@ -218,7 +218,7 @@
           />
         {/snippet}
         {#key workspace.currentSession?.id ?? project.path}
-          {#if forge && !workspace.currentSession}
+          {#if !workspace.currentSession}
             <ProjectTabs
               project={project.path}
               {forge}
