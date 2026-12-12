@@ -8,8 +8,8 @@ use julka_core::forges::{
 };
 use julka_core::process::SystemProcessRunner;
 use julka_core::projects::{
-    GitWorktreeManager, GitWorktrees, Project, ProjectRepository, TicketPlan, Worktree,
-    WorktreeSource, open_ticket_worktree, plan_ticket_worktree,
+    GitWorktreeManager, GitWorktrees, Project, ProjectRepository, TicketLinks, TicketPlan,
+    Worktree, WorktreeSource, open_ticket_worktree, plan_ticket_worktree,
 };
 use julka_core::providers::AgentProfile;
 use tauri::State;
@@ -20,7 +20,11 @@ pub type AppSupervisor = Supervisor<WarmLauncher<SystemProcessRunner>>;
 
 pub type AppForge = ProjectForge<GitOrigin, GitHubConnector<TokenCommand>>;
 
-type Repository = Box<dyn ProjectRepository + Send + Sync>;
+pub trait ProjectStore: ProjectRepository + TicketLinks + Send + Sync {}
+
+impl<T: ProjectRepository + TicketLinks + Send + Sync> ProjectStore for T {}
+
+type Repository = Box<dyn ProjectStore>;
 
 pub struct AppProjects(Result<Repository, String>);
 
@@ -183,13 +187,30 @@ pub async fn plan_ticket(path: String, number: u32, title: String) -> Result<Tic
 
 #[tauri::command]
 #[specta::specta]
-pub async fn open_ticket(path: String, base: String, branch: String) -> Result<Worktree, String> {
-    open_ticket_worktree(
+pub async fn open_ticket(
+    projects: State<'_, AppProjects>,
+    path: String,
+    number: u32,
+    base: String,
+    branch: String,
+) -> Result<Worktree, String> {
+    let project = PathBuf::from(&path);
+    let listed = project.clone();
+    let worktrees = tauri::async_runtime::spawn_blocking(move || GitWorktrees.worktrees(&listed))
+        .await
+        .map_err(|error| error.to_string())?;
+    let worktree = open_ticket_worktree(
         &GitWorktreeManager::default(),
-        Path::new(&path),
+        &project,
+        &worktrees,
         &base,
         &branch,
     )
     .await
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string())?;
+    projects
+        .repository()?
+        .link_ticket(&path, number, &branch)
+        .map_err(|error| error.to_string())?;
+    Ok(worktree)
 }

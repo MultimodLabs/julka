@@ -40,7 +40,7 @@ export class TicketLaunch {
     this.opening = true;
     this.failure = null;
     try {
-      this.opened ??= await this.worktrees.open(project, this.base, this.branch);
+      this.opened ??= await this.worktrees.open(project, ticket.number, this.base, this.branch);
       const session = await this.start(project, this.opened);
       session.draft = message(ticket);
       this.ticket = null;

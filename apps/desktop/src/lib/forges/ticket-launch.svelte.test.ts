@@ -67,7 +67,12 @@ describe('launching an agent on a ticket', () => {
     await launch.launch();
 
     expect(worktrees.opened).toEqual([
-      { project: '/code/shop', base: 'develop', branch: 'feat/#58846-credit-memo' }
+      {
+        project: '/code/shop',
+        ticket: 58846,
+        base: 'develop',
+        branch: 'feat/#58846-credit-memo'
+      }
     ]);
   });
 

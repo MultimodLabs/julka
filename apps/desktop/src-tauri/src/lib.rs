@@ -12,7 +12,7 @@ use julka_core::forges::{GitHubConnector, GitOrigin, ProjectForge};
 use julka_core::process::SystemProcessRunner;
 use std::error::Error;
 
-use julka_core::projects::{ProjectRepository, SqliteProjects};
+use julka_core::projects::SqliteProjects;
 use tauri::{App, Manager};
 
 const DATABASE_FILE: &str = "julka.db";
@@ -59,7 +59,7 @@ pub fn run() {
         .run(lifecycle::on_run);
 }
 
-fn open_projects(app: &App) -> Result<Box<dyn ProjectRepository + Send + Sync>, Box<dyn Error>> {
+fn open_projects(app: &App) -> Result<Box<dyn commands::ProjectStore>, Box<dyn Error>> {
     let data = app.path().app_data_dir()?;
     std::fs::create_dir_all(&data)?;
     Ok(Box::new(SqliteProjects::open(&data.join(DATABASE_FILE))?))
