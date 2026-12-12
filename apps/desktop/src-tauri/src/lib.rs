@@ -7,7 +7,8 @@ mod inspection;
 mod lifecycle;
 
 use julka_core::acp::{Supervisor, WarmLauncher};
-use julka_core::forges::{GitHubConnector, GitOrigin, ProjectForge, TokenCommand};
+use julka_core::forge_tokens::TokenCommand;
+use julka_core::forges::{GitHubConnector, GitOrigin, ProjectForge};
 use julka_core::process::SystemProcessRunner;
 use std::error::Error;
 

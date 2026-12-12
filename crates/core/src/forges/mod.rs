@@ -13,5 +13,5 @@ pub use connector::{ForgeConnector, GitHubConnector};
 pub use github::GitHub;
 pub use origin::{ForgeLocator, GitOrigin};
 pub use project::ProjectForge;
-pub use token::{TokenCommand, TokenSource};
+pub use token::TokenSource;
 pub use work::{PullRequest, Ticket};
