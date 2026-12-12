@@ -2,7 +2,7 @@
   import { Button } from '#lib/components/ui/button/index.js';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import GitBranch from '@lucide/svelte/icons/git-branch';
-  import { Folding } from '#lib/workspace/folding.svelte.js';
+  import { Folding, holdsSelection } from '#lib/workspace/folding.svelte.js';
   import { rowTitle } from '#lib/workspace/search.js';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import Plus from '@lucide/svelte/icons/plus';
@@ -12,6 +12,7 @@
   import type { SessionId } from '#lib/bindings.js';
   import type { SessionGroup, SessionRow, TicketLabel } from '#lib/workspace/sidebar.js';
   import { readableTitle, shownTitle } from '#lib/forges/ticket-groups.js';
+  import { liveStatus, partitionGroups } from '#lib/workspace/activity.js';
 
   let {
     groups,
@@ -46,6 +47,7 @@
   const hoverAction =
     "absolute top-1 right-1 size-5 text-muted-foreground opacity-0 focus-visible:opacity-100 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground dark:hover:bg-sidebar-accent [&_svg:not([class*='size-'])]:size-3.5";
   const folding = new Folding();
+  let othersOpen = $state(false);
   const context = $derived({ searching, selectedSession, selectedPast });
 
   function rowKey(row: SessionRow): string {
@@ -123,86 +125,111 @@
   </Sidebar.MenuSubItem>
 {/snippet}
 
-<Sidebar.MenuSub class="mr-0 pr-0">
-  {#each groups as group (group.folder ?? '')}
-    {#if group.folder === null}
-      {#each group.rows as row (rowKey(row))}
-        {@render sessionRow(row)}
-      {/each}
-    {:else}
-      {@const open = folding.isUnfolded(group, context)}
-      {@const folder = group.folder}
-      <Sidebar.MenuSubItem>
-        <div class="group/worktree relative">
-          <Sidebar.MenuSubButton
-            size="md"
-            class={[
-              'w-full',
-              group.head !== null && 'group-focus-within/worktree:pr-7 group-hover/worktree:pr-7',
-              !open && 'pr-7'
-            ]}
-          >
-            {#snippet child({ props })}
-              <button
-                {...props}
-                title={group.head === null ? folder : `${folder} · ${group.head}`}
-                aria-expanded={open}
-                disabled={searching}
-                onclick={() => folding.toggle(group, context)}
-              >
-                <ChevronRight class={['transition-transform', open && 'rotate-90']} />
+{#snippet groupBlock(group: SessionGroup)}
+  {#if group.folder === null}
+    {#each group.rows as row (rowKey(row))}
+      {@render sessionRow(row)}
+    {/each}
+  {:else}
+    {@const open = folding.isUnfolded(group, context)}
+    {@const folder = group.folder}
+    {@const status = liveStatus(group)}
+    <Sidebar.MenuSubItem>
+      <div class="group/worktree relative">
+        <Sidebar.MenuSubButton
+          size="md"
+          class={[
+            'w-full',
+            group.head !== null && 'group-focus-within/worktree:pr-7 group-hover/worktree:pr-7'
+          ]}
+        >
+          {#snippet child({ props })}
+            <button
+              {...props}
+              title={group.head === null ? folder : `${folder} · ${group.head}`}
+              aria-expanded={open}
+              disabled={searching}
+              onclick={() => folding.toggle(group, context)}
+            >
+              <ChevronRight class={['transition-transform', open && 'rotate-90']} />
+              {#if status}
+                <SessionIcon {status} />
+              {:else}
                 <GitBranch />
-                {#if group.ticket}
-                  <span class="shrink-0 text-muted-foreground">#{group.ticket.number}</span>
-                  <span class="truncate">{readableTitle(group.ticket.title)}</span>
-                {:else}
-                  <span class="shrink-0">{group.name}</span>
-                  {#if group.head !== null}
-                    <span class="text-muted-foreground">{group.head}</span>
-                  {/if}
+              {/if}
+              {#if group.ticket}
+                <span class="shrink-0 text-muted-foreground">#{group.ticket.number}</span>
+                <span class="truncate">{readableTitle(group.ticket.title)}</span>
+              {:else}
+                <span class="shrink-0">{group.name}</span>
+                {#if group.head !== null}
+                  <span class="text-muted-foreground">{group.head}</span>
                 {/if}
-              </button>
-            {/snippet}
-          </Sidebar.MenuSubButton>
-          {#if !open}
-            <span
-              class={[
-                'pointer-events-none absolute top-1 right-1 flex h-5 items-center px-1 text-xs text-muted-foreground tabular-nums',
-                group.head !== null &&
-                  'group-focus-within/worktree:opacity-0 group-hover/worktree:opacity-0'
-              ]}
-            >
-              {group.rows.filter((row) => row.kind !== 'starting').length}
-            </span>
-          {/if}
-          {#if group.head !== null}
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              class={[
-                hoverAction,
-                'group-focus-within/worktree:opacity-100 group-hover/worktree:opacity-100'
-              ]}
-              title="Start a new session in {group.name}"
-              onclick={() => {
-                folding.reveal(group);
-                onNewSessionIn(folder);
-              }}
-            >
-              <Plus />
-            </Button>
-          {/if}
-        </div>
-        {#if open}
-          <Sidebar.MenuSub class="mr-0 ml-2.5 pr-0 pl-1.5">
-            {#each group.rows as row (rowKey(row))}
-              {@render sessionRow(row, group.ticket)}
-            {/each}
-          </Sidebar.MenuSub>
+              {/if}
+            </button>
+          {/snippet}
+        </Sidebar.MenuSubButton>
+        {#if group.head !== null}
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            class={[
+              hoverAction,
+              'group-focus-within/worktree:opacity-100 group-hover/worktree:opacity-100'
+            ]}
+            title="Start a new session in {group.name}"
+            onclick={() => {
+              folding.reveal(group);
+              onNewSessionIn(folder);
+            }}
+          >
+            <Plus />
+          </Button>
         {/if}
+      </div>
+      {#if open}
+        <Sidebar.MenuSub class="mr-0 ml-2.5 pr-0 pl-1.5">
+          {#each group.rows as row (rowKey(row))}
+            {@render sessionRow(row, group.ticket)}
+          {/each}
+        </Sidebar.MenuSub>
+      {/if}
+    </Sidebar.MenuSubItem>
+  {/if}
+{/snippet}
+
+<Sidebar.MenuSub class="mr-0 pr-0">
+  {#if searching}
+    {#each groups as group (group.folder ?? '')}
+      {@render groupBlock(group)}
+    {/each}
+  {:else}
+    {@const partition = partitionGroups(groups, (group) => holdsSelection(group, context))}
+    {#each partition.active as group (group.folder ?? '')}
+      {@render groupBlock(group)}
+    {/each}
+    {#if partition.others.length > 0}
+      <Sidebar.MenuSubItem>
+        <Sidebar.MenuSubButton size="md" class="w-full text-muted-foreground">
+          {#snippet child({ props })}
+            <button
+              {...props}
+              aria-expanded={othersOpen}
+              onclick={() => (othersOpen = !othersOpen)}
+            >
+              <ChevronRight class={['transition-transform', othersOpen && 'rotate-90']} />
+              <span>Others ({partition.others.length})</span>
+            </button>
+          {/snippet}
+        </Sidebar.MenuSubButton>
       </Sidebar.MenuSubItem>
+      {#if othersOpen}
+        {#each partition.others as group (group.folder ?? '')}
+          {@render groupBlock(group)}
+        {/each}
+      {/if}
     {/if}
-  {/each}
+  {/if}
   {#if loadsPast}
     {#if pastFailure}
       <Sidebar.MenuSubItem

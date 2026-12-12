@@ -33,7 +33,7 @@ function keyOf(group: SessionGroup): string {
   return normalized(group.folder ?? '');
 }
 
-function holdsSelection(group: SessionGroup, context: FoldingContext): boolean {
+export function holdsSelection(group: SessionGroup, context: FoldingContext): boolean {
   return group.rows.some((row) => {
     if (row.kind === 'starting') return true;
     return row.kind === 'open'
