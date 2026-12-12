@@ -9,9 +9,12 @@ export type Listing<T> = { items: T[] | null; failure: string | null; loading: b
 
 const EMPTY = { items: null, failure: null, loading: false };
 
+type Slots<T> = SvelteMap<string, Listing<T>>;
+
 export class ProjectLists {
   private readonly tabs = new SvelteMap<string, Tab>();
-  private readonly listings = new SvelteMap<string, Listing<Ticket | PullRequest>>();
+  private readonly tickets: Slots<Ticket> = new SvelteMap();
+  private readonly pullRequests: Slots<PullRequest> = new SvelteMap();
   private readonly requests: Record<string, number> = {};
 
   constructor(private readonly backend: ForgeLists) {}
@@ -21,11 +24,11 @@ export class ProjectLists {
   }
 
   ticketsOf(project: string): Listing<Ticket> {
-    return this.listings.get(key(project, 'tickets')) ?? EMPTY;
+    return this.tickets.get(project) ?? EMPTY;
   }
 
   pullRequestsOf(project: string): Listing<PullRequest> {
-    return this.listings.get(key(project, 'pullRequests')) ?? EMPTY;
+    return this.pullRequests.get(project) ?? EMPTY;
   }
 
   async show(project: string, tab: Tab): Promise<void> {
@@ -39,27 +42,34 @@ export class ProjectLists {
     return this.show(project, this.tabOf(project));
   }
 
-  private async load(project: string, tab: ListTab): Promise<void> {
+  private load(project: string, tab: ListTab): Promise<void> {
+    return tab === 'tickets'
+      ? this.refill(this.tickets, project, tab, () => this.backend.tickets(project))
+      : this.refill(this.pullRequests, project, tab, () => this.backend.pullRequests(project));
+  }
+
+  private async refill<T>(
+    slots: Slots<T>,
+    project: string,
+    tab: ListTab,
+    fetch: () => Promise<T[]>
+  ): Promise<void> {
     const slot = key(project, tab);
     const request = (this.requests[slot] ?? 0) + 1;
     this.requests[slot] = request;
-    const shown = this.listings.get(slot) ?? EMPTY;
-    this.listings.set(slot, { ...shown, loading: true });
-    const listing = await this.fetch(project, tab).then(
+    const shown = slots.get(project) ?? EMPTY;
+    slots.set(project, { ...shown, loading: true });
+    const listing = await fetch().then(
       (items) => ({ items, failure: null, loading: false }),
       (error: unknown) => ({
-        items: this.listings.get(slot)?.items ?? null,
+        items: slots.get(project)?.items ?? null,
         failure: error instanceof Error ? error.message : String(error),
         loading: false
       })
     );
     if (this.requests[slot] === request) {
-      this.listings.set(slot, listing);
+      slots.set(project, listing);
     }
-  }
-
-  private fetch(project: string, tab: ListTab): Promise<Ticket[] | PullRequest[]> {
-    return tab === 'tickets' ? this.backend.tickets(project) : this.backend.pullRequests(project);
   }
 }
 

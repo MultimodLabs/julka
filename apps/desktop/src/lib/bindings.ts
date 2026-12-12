@@ -83,6 +83,7 @@ export type PullRequest = {
 	author: string,
 	openedAt: string,
 	url: string,
+	branch: string,
 };
 
 export type QuitRequested = null;
