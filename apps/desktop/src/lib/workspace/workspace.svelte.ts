@@ -260,6 +260,14 @@ export class Workspace {
       : this.resume(project.path, this.pastSession(project.path, resume));
   }
 
+  async openWorktree(path: string, folder: string): Promise<void> {
+    const worktree = this.history.worktreesOf(path).find((known) => samePath(known.path, folder));
+    if (worktree === undefined) {
+      throw new Error('This worktree no longer exists');
+    }
+    await this.openOrStartIn(path, worktree);
+  }
+
   async openOrStartIn(path: string, worktree: Worktree): Promise<Session | null> {
     const open = this.sessionsOf(path).find(
       (session) =>

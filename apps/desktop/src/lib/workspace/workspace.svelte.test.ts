@@ -976,6 +976,30 @@ describe('workspace', () => {
     ]);
   });
 
+  it('opens the latest session of a worktree picked by its folder', async () => {
+    const { backend, workspace } = setup();
+    const created = { path: '/code/worktrees/julka/fix-1-x', branch: 'fix/#1-x', main: false };
+    backend.worktrees = [created];
+    backend.pastSessions = [{ id: 's-1', cwd: created.path, title: 'Ticket #1', updatedAt: null }];
+    await workspace.addProject('/code/julka');
+    await settled();
+
+    await workspace.openWorktree('/code/julka', created.path);
+
+    expect(backend.started).toEqual([{ session: 1, workingDir: created.path, resume: 's-1' }]);
+  });
+
+  it('opens nothing in a folder that is no longer a worktree', async () => {
+    const { backend, workspace } = setup();
+    await workspace.addProject('/code/julka');
+    await settled();
+
+    await expect(
+      workspace.openWorktree('/code/julka', '/code/worktrees/julka/gone')
+    ).rejects.toThrow('This worktree no longer exists');
+    expect(backend.started).toEqual([]);
+  });
+
   it('starts a session in a worktree where none is open', async () => {
     const { backend, workspace } = setup();
     await workspace.addProject('/code/julka');
