@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { forgeLabel } from './label.js';
+import { forgeLabel, pullRequestsName } from './label.js';
 
 describe('forge label', () => {
   it('names GitHub and the project path', () => {
@@ -18,5 +18,21 @@ describe('forge label', () => {
     expect(
       forgeLabel({ forge: { kind: 'gitlab', host: 'gitlab.com' }, path: 'inkscape/inkscape' })
     ).toBe('GitLab · inkscape/inkscape');
+  });
+});
+
+describe('pull requests name', () => {
+  it('follows GitHub', () => {
+    expect(pullRequestsName('github')).toEqual({
+      plural: 'Pull requests',
+      none: 'No open pull request.'
+    });
+  });
+
+  it('follows GitLab', () => {
+    expect(pullRequestsName('gitlab')).toEqual({
+      plural: 'Merge requests',
+      none: 'No open merge request.'
+    });
   });
 });

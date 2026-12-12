@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import * as Tabs from '#lib/components/ui/tabs/index.js';
   import ForgeList from '#lib/components/forges/ForgeList.svelte';
+  import { pullRequestsName } from '#lib/forges/label.js';
   import type { ProjectLists, Tab } from '#lib/forges/project-lists.svelte.js';
   import type { ForgeAddress } from '#lib/bindings.js';
 
@@ -19,9 +20,7 @@
     home: Snippet;
   } = $props();
 
-  const pullRequests = $derived(
-    forge?.forge.kind === 'gitlab' ? 'Merge requests' : 'Pull requests'
-  );
+  const pullRequests = $derived(pullRequestsName(forge?.forge.kind ?? 'github'));
 
   function show(tab: Tab) {
     void lists.show(project, tab);
@@ -37,7 +36,7 @@
     <Tabs.List class="mx-3 mt-2">
       <Tabs.Trigger value="home">Home</Tabs.Trigger>
       <Tabs.Trigger value="tickets">Tickets</Tabs.Trigger>
-      <Tabs.Trigger value="pullRequests">{pullRequests}</Tabs.Trigger>
+      <Tabs.Trigger value="pullRequests">{pullRequests.plural}</Tabs.Trigger>
     </Tabs.List>
   {/if}
   <Tabs.Content value="home" class="flex min-h-0 flex-1 flex-col">
@@ -54,7 +53,7 @@
   <Tabs.Content value="pullRequests" class="flex min-h-0 flex-1 flex-col">
     <ForgeList
       listing={lists.pullRequestsOf(project)}
-      nothing={`No open ${pullRequests.toLowerCase().slice(0, -1)}.`}
+      nothing={pullRequests.none}
       {onOpen}
       onRefresh={() => show('pullRequests')}
     />
