@@ -4,11 +4,19 @@ use std::sync::Mutex;
 use rusqlite::{Connection, params};
 use rusqlite_migration::{M, Migrations};
 
-use crate::projects::{Project, ProjectRepository, StorageError};
+use crate::projects::{Project, ProjectRepository, StorageError, TicketBranch, TicketLinks};
 
-const MIGRATION_STEPS: &[M<'static>] = &[M::up(
-    "CREATE TABLE projects (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE);",
-)];
+const MIGRATION_STEPS: &[M<'static>] = &[
+    M::up("CREATE TABLE projects (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE);"),
+    M::up(
+        "CREATE TABLE ticket_branches (
+            project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+            ticket INTEGER NOT NULL,
+            branch TEXT NOT NULL,
+            PRIMARY KEY (project_id, ticket, branch)
+        );",
+    ),
+];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_STEPS);
 
 pub struct SqliteProjects {
@@ -63,6 +71,39 @@ impl ProjectRepository for SqliteProjects {
             params![Project::at(path).path],
         )?;
         Ok(())
+    }
+}
+
+impl TicketLinks for SqliteProjects {
+    fn link_ticket(&self, project: &str, ticket: u32, branch: &str) -> Result<(), StorageError> {
+        self.connection().execute(
+            "INSERT OR REPLACE INTO ticket_branches (project_id, ticket, branch)
+             SELECT id, ?2, ?3 FROM projects WHERE path = ?1",
+            params![Project::at(project).path, ticket, branch],
+        )?;
+        Ok(())
+    }
+
+    fn ticket_branches(&self, project: &str) -> Result<Vec<TicketBranch>, StorageError> {
+        let connection = self.connection();
+        let mut query = connection.prepare(
+            "SELECT link.ticket, link.branch
+             FROM ticket_branches AS link
+             JOIN projects ON projects.id = link.project_id
+             WHERE projects.path = ?1
+               AND link.rowid = (
+                   SELECT MAX(rowid) FROM ticket_branches
+                   WHERE project_id = link.project_id AND ticket = link.ticket
+               )
+             ORDER BY link.ticket",
+        )?;
+        let links = query.query_map(params![Project::at(project).path], |row| {
+            Ok(TicketBranch {
+                ticket: row.get(0)?,
+                branch: row.get(1)?,
+            })
+        })?;
+        Ok(links.collect::<Result<_, _>>()?)
     }
 }
 
@@ -201,5 +242,146 @@ mod tests {
                 .starts_with("the project list is unavailable")
         );
         assert!(error.source().is_some());
+    }
+
+    fn linked(ticket: u32, branch: &str) -> TicketBranch {
+        TicketBranch {
+            ticket,
+            branch: branch.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_project_starts_with_no_ticket_branches() {
+        let store = store();
+        store.add("/code/stack").unwrap();
+
+        assert_eq!(store.ticket_branches("/code/stack").unwrap(), vec![]);
+    }
+
+    #[test]
+    fn a_linked_ticket_gives_its_branch() {
+        let store = store();
+        store.add("/code/stack").unwrap();
+
+        store
+            .link_ticket("/code/stack", 450, "fix/#450-cache")
+            .unwrap();
+
+        assert_eq!(
+            store.ticket_branches("/code/stack").unwrap(),
+            vec![linked(450, "fix/#450-cache")]
+        );
+    }
+
+    #[test]
+    fn the_latest_branch_of_a_ticket_wins() {
+        let store = store();
+        store.add("/code/stack").unwrap();
+
+        store
+            .link_ticket("/code/stack", 450, "fix/#450-cache")
+            .unwrap();
+        store
+            .link_ticket("/code/stack", 450, "fix/#450-other")
+            .unwrap();
+        store
+            .link_ticket("/code/stack", 450, "fix/#450-cache")
+            .unwrap();
+
+        assert_eq!(
+            store.ticket_branches("/code/stack").unwrap(),
+            vec![linked(450, "fix/#450-cache")]
+        );
+    }
+
+    #[test]
+    fn every_ticket_keeps_its_own_branch() {
+        let store = store();
+        store.add("/code/stack").unwrap();
+
+        store
+            .link_ticket("/code/stack", 450, "fix/#450-cache")
+            .unwrap();
+        store
+            .link_ticket("/code/stack", 12, "fix/#12-typo")
+            .unwrap();
+
+        assert_eq!(
+            store.ticket_branches("/code/stack").unwrap(),
+            vec![linked(12, "fix/#12-typo"), linked(450, "fix/#450-cache")]
+        );
+    }
+
+    #[test]
+    fn ticket_branches_belong_to_their_project() {
+        let store = store();
+        store.add("/code/stack").unwrap();
+        store.add("/code/sylius").unwrap();
+
+        store
+            .link_ticket("/code/stack", 450, "fix/#450-cache")
+            .unwrap();
+
+        assert_eq!(store.ticket_branches("/code/sylius").unwrap(), vec![]);
+    }
+
+    #[test]
+    fn a_ticket_branch_is_found_whatever_the_trailing_separator() {
+        let store = store();
+        store.add("/code/stack").unwrap();
+
+        store
+            .link_ticket("/code/stack/", 450, "fix/#450-cache")
+            .unwrap();
+
+        assert_eq!(
+            store.ticket_branches("/code/stack").unwrap(),
+            vec![linked(450, "fix/#450-cache")]
+        );
+    }
+
+    #[test]
+    fn a_removed_project_forgets_its_ticket_branches() {
+        let store = store();
+        store.add("/code/stack").unwrap();
+        store
+            .link_ticket("/code/stack", 450, "fix/#450-cache")
+            .unwrap();
+
+        store.remove("/code/stack").unwrap();
+        store.add("/code/stack").unwrap();
+
+        assert_eq!(store.ticket_branches("/code/stack").unwrap(), vec![]);
+    }
+
+    #[test]
+    fn a_ticket_of_an_unknown_project_is_not_linked() {
+        let store = store();
+
+        store
+            .link_ticket("/code/unknown", 450, "fix/#450-cache")
+            .unwrap();
+        store.add("/code/unknown").unwrap();
+
+        assert_eq!(store.ticket_branches("/code/unknown").unwrap(), vec![]);
+    }
+
+    #[test]
+    fn ticket_branches_are_kept_between_runs() {
+        let (_folder, file) = temp_file();
+        let store = SqliteProjects::open(&file).unwrap();
+        store.add("/code/stack").unwrap();
+        store
+            .link_ticket("/code/stack", 450, "fix/#450-cache")
+            .unwrap();
+        drop(store);
+
+        let reopened = SqliteProjects::open(&file).unwrap();
+
+        assert_eq!(
+            reopened.ticket_branches("/code/stack").unwrap(),
+            vec![linked(450, "fix/#450-cache")]
+        );
     }
 }
