@@ -1,9 +1,13 @@
+use std::time::Duration;
+
 use octocrab::{Octocrab, Page};
 use serde::Deserialize;
 
 use super::{ForgeAddress, ForgeClient, ForgeError, PullRequest, Ticket};
 
 const GHOST: &str = "ghost";
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
 const API: &str = "https://api.github.com";
 const OPEN: [(&str, &str); 2] = [("state", "open"), ("per_page", "100")];
 
@@ -13,11 +17,13 @@ pub struct GitHub {
 
 impl GitHub {
     pub fn new(token: String) -> Result<Self, ForgeError> {
-        Self::at(API, token)
+        Self::at(API, token, READ_TIMEOUT)
     }
 
-    pub fn at(base_uri: &str, token: String) -> Result<Self, ForgeError> {
+    pub fn at(base_uri: &str, token: String, read_timeout: Duration) -> Result<Self, ForgeError> {
         let octocrab = Octocrab::builder()
+            .set_connect_timeout(Some(CONNECT_TIMEOUT))
+            .set_read_timeout(Some(read_timeout))
             .base_uri(base_uri)
             .and_then(|builder| builder.personal_token(token).build())
             .map_err(failed)?;
@@ -124,7 +130,7 @@ mod tests {
     }
 
     async fn github(server: &MockServer) -> GitHub {
-        GitHub::at(&server.uri(), TOKEN.to_string()).unwrap()
+        GitHub::at(&server.uri(), TOKEN.to_string(), Duration::from_secs(5)).unwrap()
     }
 
     #[tokio::test]
@@ -265,5 +271,24 @@ mod tests {
                 .collect::<Vec<_>>()),
             Ok(vec!["ghost".to_string()])
         );
+    }
+
+    #[tokio::test]
+    async fn a_forge_that_does_not_answer_in_time_is_an_error() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!([]))
+                    .set_delay(Duration::from_secs(5)),
+            )
+            .mount(&server)
+            .await;
+        let github =
+            GitHub::at(&server.uri(), TOKEN.to_string(), Duration::from_millis(200)).unwrap();
+
+        let pulls = github.pull_requests(&sylius()).await;
+
+        assert!(matches!(pulls, Err(ForgeError::Failed(_))), "{pulls:?}");
     }
 }
