@@ -13,13 +13,15 @@
     home
   }: {
     project: string;
-    forge: ForgeAddress;
+    forge: ForgeAddress | null;
     lists: ProjectLists;
     onOpen: (url: string) => void;
     home: Snippet;
   } = $props();
 
-  const pullRequests = $derived(forge.forge.kind === 'gitlab' ? 'Merge requests' : 'Pull requests');
+  const pullRequests = $derived(
+    forge?.forge.kind === 'gitlab' ? 'Merge requests' : 'Pull requests'
+  );
 
   function show(tab: Tab) {
     void lists.show(project, tab);
@@ -27,15 +29,17 @@
 </script>
 
 <Tabs.Root
-  value={lists.tabOf(project)}
+  value={forge ? lists.tabOf(project) : 'home'}
   onValueChange={(tab) => show(tab as Tab)}
   class="flex min-h-0 flex-1 flex-col"
 >
-  <Tabs.List class="mx-3 mt-2">
-    <Tabs.Trigger value="home">Home</Tabs.Trigger>
-    <Tabs.Trigger value="tickets">Tickets</Tabs.Trigger>
-    <Tabs.Trigger value="pullRequests">{pullRequests}</Tabs.Trigger>
-  </Tabs.List>
+  {#if forge}
+    <Tabs.List class="mx-3 mt-2">
+      <Tabs.Trigger value="home">Home</Tabs.Trigger>
+      <Tabs.Trigger value="tickets">Tickets</Tabs.Trigger>
+      <Tabs.Trigger value="pullRequests">{pullRequests}</Tabs.Trigger>
+    </Tabs.List>
+  {/if}
   <Tabs.Content value="home" class="flex min-h-0 flex-1 flex-col">
     {@render home()}
   </Tabs.Content>
