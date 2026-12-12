@@ -2,10 +2,12 @@
   import * as Alert from '#lib/components/ui/alert/index.js';
   import * as Empty from '#lib/components/ui/empty/index.js';
   import * as Item from '#lib/components/ui/item/index.js';
+  import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import { Spinner } from '#lib/components/ui/spinner/index.js';
   import { formatDistanceStrict } from 'date-fns';
   import type { Listing } from '#lib/forges/project-lists.svelte.js';
+  import { statusLabels, type TicketStatus } from '#lib/forges/ticket-status.js';
   import type { PullRequest, Ticket } from '#lib/bindings.js';
 
   let {
@@ -13,13 +15,15 @@
     nothing,
     onOpen,
     onRefresh,
-    onStart
+    statusOf,
+    onAct
   }: {
     listing: Listing<Ticket | PullRequest>;
     nothing: string;
     onOpen: (url: string) => void;
     onRefresh: () => void;
-    onStart?: (item: Ticket | PullRequest) => void;
+    statusOf?: (ticket: Ticket) => TicketStatus;
+    onAct?: (ticket: Ticket, status: TicketStatus) => void;
   } = $props();
 </script>
 
@@ -59,9 +63,16 @@
               {item.author} · {formatDistanceStrict(item.openedAt, new Date(), { addSuffix: true })}
             </Item.Description>
           </Item.Content>
-          {#if onStart}
+          {#if statusOf && onAct}
+            {@const status = statusOf(item)}
+            {@const labels = statusLabels(status)}
             <Item.Actions>
-              <Button variant="outline" size="sm" onclick={() => onStart(item)}>Start</Button>
+              {#if labels.badge}
+                <Badge variant="secondary">{labels.badge}</Badge>
+              {/if}
+              <Button variant="outline" size="sm" onclick={() => onAct(item, status)}>
+                {labels.action}
+              </Button>
             </Item.Actions>
           {/if}
         </Item.Root>

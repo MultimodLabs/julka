@@ -18,6 +18,7 @@
     useTicketLaunch,
     useWorkspace
   } from '#lib/context.js';
+  import type { TicketStatus } from '#lib/forges/ticket-status.js';
   import TicketLaunchDialog from '#lib/components/forges/TicketLaunchDialog.svelte';
   import type { Ticket } from '#lib/bindings.js';
   import * as Resizable from '#lib/components/ui/resizable/index.js';
@@ -78,8 +79,8 @@
     }
   });
 
-  function startOnTicket(project: string, ticket: Ticket) {
-    void attempt(() => ticketLaunch.prepare(project, ticket));
+  function actOnTicket(project: string, ticket: Ticket, status: TicketStatus) {
+    void attempt(() => ticketLaunch.act(project, ticket, status));
   }
 
   function openInBrowser(url: string) {
@@ -240,7 +241,8 @@
               {forge}
               {lists}
               onOpen={openInBrowser}
-              onStartTicket={(ticket: Ticket) => startOnTicket(project.path, ticket)}
+              onActOnTicket={(ticket: Ticket, status: TicketStatus) =>
+                actOnTicket(project.path, ticket, status)}
               home={projectView}
             />
           {:else}

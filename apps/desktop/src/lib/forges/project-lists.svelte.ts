@@ -1,6 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity';
-import type { PullRequest, Ticket } from '#lib/bindings.js';
-import type { ForgeLists } from '#lib/backend/backend.js';
+import type { PullRequest, Ticket, TicketWork } from '#lib/bindings.js';
+import type { ForgeLists, TicketWorkSource } from '#lib/backend/backend.js';
+import { ticketStatus, type TicketStatus } from './ticket-status.js';
 
 export type Tab = 'home' | 'tickets' | 'pullRequests';
 type ListTab = Exclude<Tab, 'home'>;
@@ -15,9 +16,14 @@ export class ProjectLists {
   private readonly tabs = new SvelteMap<string, Tab>();
   private readonly tickets: Slots<Ticket> = new SvelteMap();
   private readonly pullRequests: Slots<PullRequest> = new SvelteMap();
+  private readonly work = new SvelteMap<string, TicketWork[]>();
+  private readonly reviews = new SvelteMap<string, PullRequest[]>();
   private readonly requests: Record<string, number> = {};
 
-  constructor(private readonly backend: ForgeLists) {}
+  constructor(
+    private readonly backend: ForgeLists,
+    private readonly workSource: TicketWorkSource
+  ) {}
 
   tabOf(project: string): Tab {
     return this.tabs.get(project) ?? 'home';
@@ -31,6 +37,33 @@ export class ProjectLists {
     return this.pullRequests.get(project) ?? EMPTY;
   }
 
+  statusOf(project: string, ticket: Ticket): TicketStatus {
+    return ticketStatus(
+      ticket,
+      this.work.get(project) ?? [],
+      this.reviews.get(project) ?? this.pullRequestsOf(project).items ?? []
+    );
+  }
+
+  async reloadWork(project: string): Promise<void> {
+    const work = await this.latest(`work:${project}`, () => this.workSource.work(project));
+    if (work) this.work.set(project, work);
+  }
+
+  private async reloadReviews(project: string): Promise<void> {
+    const reviews = await this.latest(`reviews:${project}`, () =>
+      this.backend.pullRequests(project)
+    );
+    if (reviews) this.reviews.set(project, reviews);
+  }
+
+  private async latest<T>(slot: string, fetch: () => Promise<T>): Promise<T | null> {
+    const request = (this.requests[slot] ?? 0) + 1;
+    this.requests[slot] = request;
+    const answer = await fetch().catch(() => null);
+    return this.requests[slot] === request ? answer : null;
+  }
+
   async show(project: string, tab: Tab): Promise<void> {
     this.tabs.set(project, tab);
     if (tab !== 'home') {
@@ -42,10 +75,16 @@ export class ProjectLists {
     return this.show(project, this.tabOf(project));
   }
 
-  private load(project: string, tab: ListTab): Promise<void> {
-    return tab === 'tickets'
-      ? this.refill(this.tickets, project, tab, () => this.backend.tickets(project))
-      : this.refill(this.pullRequests, project, tab, () => this.backend.pullRequests(project));
+  private async load(project: string, tab: ListTab): Promise<void> {
+    if (tab === 'tickets') {
+      await Promise.all([
+        this.refill(this.tickets, project, tab, () => this.backend.tickets(project)),
+        this.reloadReviews(project),
+        this.reloadWork(project)
+      ]);
+    } else {
+      await this.refill(this.pullRequests, project, tab, () => this.backend.pullRequests(project));
+    }
   }
 
   private async refill<T>(
