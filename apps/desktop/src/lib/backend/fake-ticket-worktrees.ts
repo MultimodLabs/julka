@@ -4,7 +4,7 @@ import type { TicketWorktrees } from './backend.js';
 export class FakeTicketWorktrees implements TicketWorktrees {
   base: string | null = 'main';
   failure: string | null = null;
-  opened: { project: string; base: string; branch: string }[] = [];
+  opened: { project: string; ticket: number; base: string; branch: string }[] = [];
   private held: Promise<void> | null = null;
 
   hold(): () => void {
@@ -23,9 +23,9 @@ export class FakeTicketWorktrees implements TicketWorktrees {
     return plan;
   }
 
-  open(project: string, base: string, branch: string): Promise<Worktree> {
+  open(project: string, ticket: number, base: string, branch: string): Promise<Worktree> {
     if (this.failure !== null) return Promise.reject(new Error(this.failure));
-    this.opened.push({ project, base, branch });
+    this.opened.push({ project, ticket, base, branch });
     const parent = project.slice(0, project.lastIndexOf('/'));
     const name = project.slice(project.lastIndexOf('/') + 1);
     return Promise.resolve({

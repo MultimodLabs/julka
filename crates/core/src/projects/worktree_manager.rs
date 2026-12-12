@@ -30,6 +30,13 @@ pub trait WorktreeManager {
         project: &Path,
         worktree: &NewWorktree,
     ) -> impl Future<Output = Result<Worktree, WorktreeError>> + Send;
+
+    fn check_out(
+        &self,
+        project: &Path,
+        path: &Path,
+        branch: &str,
+    ) -> impl Future<Output = Result<Worktree, WorktreeError>> + Send;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,12 +115,32 @@ impl WorktreeManager for GitWorktreeManager {
             OsStr::new(&worktree.base),
         ];
         self.run(project, &args).await?;
-        let path = dunce::canonicalize(&worktree.path).unwrap_or(worktree.path.clone());
-        Ok(Worktree {
-            path,
-            branch: Some(worktree.branch.clone()),
-            main: false,
-        })
+        Ok(added(&worktree.path, &worktree.branch))
+    }
+
+    async fn check_out(
+        &self,
+        project: &Path,
+        path: &Path,
+        branch: &str,
+    ) -> Result<Worktree, WorktreeError> {
+        let args = [
+            OsStr::new("worktree"),
+            OsStr::new("add"),
+            OsStr::new(END_OF_OPTIONS),
+            path.as_os_str(),
+            OsStr::new(branch),
+        ];
+        self.run(project, &args).await?;
+        Ok(added(path, branch))
+    }
+}
+
+fn added(path: &Path, branch: &str) -> Worktree {
+    Worktree {
+        path: dunce::canonicalize(path).unwrap_or(path.to_path_buf()),
+        branch: Some(branch.to_string()),
+        main: false,
     }
 }
 
@@ -202,6 +229,59 @@ mod tests {
             matches!(created, Err(WorktreeError::Refused(_))),
             "{created:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn checks_out_a_branch_that_already_exists() {
+        let (_root, main) = repository();
+        git(&main, &["branch", "fix/#58846-credit-memo"]);
+        let path = main.parent().unwrap().join("worktrees").join("shop-58846");
+
+        let checked_out = GitWorktreeManager::default()
+            .check_out(&main, &path, "fix/#58846-credit-memo")
+            .await;
+
+        assert_eq!(
+            checked_out,
+            Ok(Worktree {
+                path: path.clone(),
+                branch: Some("fix/#58846-credit-memo".into()),
+                main: false,
+            })
+        );
+        assert!(path.join(".git").exists());
+    }
+
+    #[tokio::test]
+    async fn checking_out_a_branch_that_does_not_exist_is_refused() {
+        let (_root, main) = repository();
+        let path = main.parent().unwrap().join("worktrees").join("shop-1");
+
+        let checked_out = GitWorktreeManager::default()
+            .check_out(&main, &path, "fix/#1-x")
+            .await;
+
+        assert!(
+            matches!(checked_out, Err(WorktreeError::Refused(_))),
+            "{checked_out:?}"
+        );
+        assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn a_branch_to_check_out_that_looks_like_an_option_is_not_one() {
+        let (_root, main) = repository();
+        let path = main.parent().unwrap().join("worktrees").join("shop-1");
+
+        let checked_out = GitWorktreeManager::default()
+            .check_out(&main, &path, "--detach")
+            .await;
+
+        assert!(
+            matches!(checked_out, Err(WorktreeError::Refused(_))),
+            "{checked_out:?}"
+        );
+        assert!(!path.exists());
     }
 
     #[tokio::test]

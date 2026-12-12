@@ -1,8 +1,8 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::{
-    NewWorktree, RemoteBranches, Worktree, WorktreeError, WorktreeManager, default_base,
-    ticket_branch, worktree_path,
+    BranchPlace, NewWorktree, RemoteBranches, Worktree, WorktreeError, WorktreeManager,
+    branch_place, default_base, ticket_branch, worktree_path,
 };
 
 const ORIGIN: &str = "origin";
@@ -29,25 +29,48 @@ pub fn plan_ticket_worktree(project: &Path, number: u32, title: &str) -> TicketP
 pub async fn open_ticket_worktree<G>(
     git: &G,
     project: &Path,
+    worktrees: &[Worktree],
     base: &str,
     branch: &str,
 ) -> Result<Worktree, WorktreeError>
 where
     G: RemoteBranches + WorktreeManager + Sync,
 {
-    git.fetch(project, ORIGIN, base).await?;
+    if let Some(checked_out) = worktrees
+        .iter()
+        .find(|worktree| worktree.branch.as_deref() == Some(branch))
+    {
+        return Ok(checked_out.clone());
+    }
+    let path = worktree_path(project, branch);
+    match branch_place(project, branch) {
+        Some(BranchPlace::Local) => git.check_out(project, &path, branch).await,
+        Some(BranchPlace::Origin) => create_from(git, project, path, branch, branch).await,
+        None => create_from(git, project, path, branch, base).await,
+    }
+}
+
+async fn create_from<G>(
+    git: &G,
+    project: &Path,
+    path: PathBuf,
+    branch: &str,
+    origin_branch: &str,
+) -> Result<Worktree, WorktreeError>
+where
+    G: RemoteBranches + WorktreeManager + Sync,
+{
+    git.fetch(project, ORIGIN, origin_branch).await?;
     let worktree = NewWorktree {
-        path: worktree_path(project, branch),
+        path,
         branch: branch.to_string(),
-        base: format!("{ORIGIN}/{base}"),
+        base: format!("{ORIGIN}/{origin_branch}"),
     };
     git.create(project, &worktree).await
 }
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use tempfile::TempDir;
 
     use super::*;
@@ -81,6 +104,7 @@ mod tests {
         let worktree = open_ticket_worktree(
             &GitWorktreeManager::default(),
             &project,
+            &[],
             "main",
             "fix/#58846-credit-memo",
         )
@@ -107,6 +131,7 @@ mod tests {
         let worktree = open_ticket_worktree(
             &GitWorktreeManager::default(),
             &project,
+            &[],
             "release",
             "fix/#1-x",
         )
@@ -117,6 +142,77 @@ mod tests {
             "{worktree:?}"
         );
         assert!(!project.parent().unwrap().join("worktrees").exists());
+    }
+
+    #[tokio::test]
+    async fn a_ticket_already_checked_out_is_opened_where_it_is() {
+        let (_root, _upstream, project) = clone_of_a_remote();
+        let checked_out = Worktree {
+            path: project.with_file_name("elsewhere"),
+            branch: Some("fix/#1-x".into()),
+            main: false,
+        };
+
+        let worktree = open_ticket_worktree(
+            &GitWorktreeManager::with_git("julka-no-such-git"),
+            &project,
+            std::slice::from_ref(&checked_out),
+            "main",
+            "fix/#1-x",
+        )
+        .await;
+
+        assert_eq!(worktree, Ok(checked_out));
+    }
+
+    #[tokio::test]
+    async fn a_ticket_branch_left_without_a_checkout_keeps_its_work() {
+        let (_root, _upstream, project) = clone_of_a_remote();
+        git(&project, &["switch", "-q", "-c", "fix/#1-x"]);
+        git(&project, &["commit", "-q", "--allow-empty", "-m", "work"]);
+        git(&project, &["switch", "-q", "main"]);
+
+        let worktree = open_ticket_worktree(
+            &GitWorktreeManager::default(),
+            &project,
+            &[],
+            "main",
+            "fix/#1-x",
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            head_of(&worktree.path, "HEAD"),
+            head_of(&project, "fix/#1-x")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_ticket_branch_known_only_from_origin_continues_from_origin() {
+        let (_root, upstream, project) = clone_of_a_remote();
+        git(&upstream, &["switch", "-q", "-c", "fix/#1-x"]);
+        git(&upstream, &["commit", "-q", "--allow-empty", "-m", "work"]);
+        git(&project, &["fetch", "-q"]);
+        git(
+            &upstream,
+            &["commit", "-q", "--allow-empty", "-m", "more work"],
+        );
+
+        let worktree = open_ticket_worktree(
+            &GitWorktreeManager::default(),
+            &project,
+            &[],
+            "main",
+            "fix/#1-x",
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            (worktree.branch.clone(), head_of(&worktree.path, "HEAD")),
+            (Some("fix/#1-x".into()), head_of(&upstream, "fix/#1-x"))
+        );
     }
 
     #[test]

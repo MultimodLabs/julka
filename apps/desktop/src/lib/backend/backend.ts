@@ -47,7 +47,7 @@ export interface ForgeLists {
 
 export interface TicketWorktrees {
   plan(project: string, ticket: Ticket): Promise<TicketPlan>;
-  open(project: string, base: string, branch: string): Promise<Worktree>;
+  open(project: string, ticket: number, base: string, branch: string): Promise<Worktree>;
 }
 
 export interface Browser {
