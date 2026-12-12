@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Session } from '#lib/sessions/session.svelte.js';
 import type { SessionStatus } from '#lib/sessions/status.js';
 import type { SessionGroup, SessionRow } from './sidebar.js';
-import { liveStatus, partitionGroups } from './activity.js';
+import { liveStatus, mostUrgent, partitionGroups } from './activity.js';
 
 const open = (status: SessionStatus): SessionRow => ({
   kind: 'open',
@@ -82,5 +82,15 @@ describe('sidebar activity', () => {
     const quiet = group('rosy-dune', [past]);
 
     expect(names(partitionGroups([quiet], (each) => each === quiet).active)).toEqual(['rosy-dune']);
+  });
+
+  it('gives a project the most urgent status of its worktrees', () => {
+    const groups = [group('a', [open('working')]), root([open('waiting')]), group('b', [past])];
+
+    expect(mostUrgent(groups)).toBe('waiting');
+  });
+
+  it('gives no status to a project where no agent is alive', () => {
+    expect(mostUrgent([group('a', [past]), root([])])).toBeNull();
   });
 });
