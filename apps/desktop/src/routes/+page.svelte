@@ -93,6 +93,13 @@
   }
 
   $effect(() => {
+    const paths = workspace.projects.map((project) => project.path);
+    untrack(() => {
+      paths.forEach((path) => void lists.reloadWork(path));
+    });
+  });
+
+  $effect(() => {
     if (searching) {
       void workspace.loadPastForSearch();
     }
