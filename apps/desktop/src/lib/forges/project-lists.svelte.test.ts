@@ -12,7 +12,8 @@ const ticket = (number: number) => ({
 
 const pull = (number: number) => ({
   ...ticket(number),
-  url: `https://github.com/Sylius/Sylius/pull/${number}`
+  url: `https://github.com/Sylius/Sylius/pull/${number}`,
+  branch: `fix/#${number}-work`
 });
 
 function setup() {

@@ -118,6 +118,7 @@ mod tests {
                 author: "b".into(),
                 opened_at: "2026-12-10T09:00:00Z".into(),
                 url: "https://github.com/Sylius/Sylius/pull/2".into(),
+                branch: "fix/#1-broken-cart".into(),
             }],
             asked: Some(sylius()),
         }

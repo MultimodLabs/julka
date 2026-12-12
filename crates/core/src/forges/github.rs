@@ -69,6 +69,13 @@ struct Item {
     created_at: String,
     html_url: String,
     pull_request: Option<serde::de::IgnoredAny>,
+    head: Option<Head>,
+}
+
+#[derive(Deserialize)]
+struct Head {
+    #[serde(rename = "ref")]
+    branch: String,
 }
 
 #[derive(Deserialize)]
@@ -94,6 +101,7 @@ impl Item {
             author: author(self.user),
             opened_at: self.created_at,
             url: self.html_url,
+            branch: self.head.map(|head| head.branch).unwrap_or_default(),
         }
     }
 }
@@ -130,6 +138,7 @@ mod tests {
             "user": { "login": "GSadee" },
             "created_at": "2026-12-10T08:00:00Z",
             "html_url": format!("https://github.com/Sylius/Sylius/pull/{number}"),
+            "head": { "ref": format!("fix/#{number}-work") },
         })
     }
 
@@ -158,6 +167,7 @@ mod tests {
                 author: "GSadee".into(),
                 opened_at: "2026-12-10T08:00:00Z".into(),
                 url: "https://github.com/Sylius/Sylius/pull/19410".into(),
+                branch: "fix/#19410-work".into(),
             }])
         );
     }

@@ -24,4 +24,5 @@ pub struct PullRequest {
     pub author: String,
     pub opened_at: String,
     pub url: String,
+    pub branch: String,
 }
