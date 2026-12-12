@@ -265,11 +265,16 @@ export class Workspace {
       (session) =>
         samePath(session.workingDir, worktree.path) && session.conversation.outcome === 'running'
     );
-    if (open === undefined) {
-      return this.startClaudeInNew(path, worktree);
+    if (open !== undefined) {
+      this.openSession(open.id);
+      return null;
     }
-    this.openSession(open.id);
-    return null;
+    const latest = this.history.of(path)?.find((past) => samePath(past.cwd, worktree.path));
+    if (latest !== undefined) {
+      await this.openPast(path, latest.id);
+      return null;
+    }
+    return this.startClaudeInNew(path, worktree);
   }
 
   startClaudeInNew(path: string, worktree: Worktree): Promise<Session> {

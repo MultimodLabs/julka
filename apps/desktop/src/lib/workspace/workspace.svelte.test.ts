@@ -957,6 +957,25 @@ describe('workspace', () => {
     expect(backend.started.length).toBe(2);
   });
 
+  it('resumes the latest past session of a worktree where none is open', async () => {
+    const { backend, workspace } = setup();
+    const created = { path: '/code/worktrees/julka/fix-1-x', branch: 'fix/#1-x', main: false };
+    backend.worktrees = [created];
+    backend.pastSessions = [
+      { id: 's-2', cwd: created.path, title: 'Ticket #1', updatedAt: null },
+      { id: 's-1', cwd: created.path, title: 'Older', updatedAt: null }
+    ];
+    await workspace.addProject('/code/julka');
+    await settled();
+
+    const shown = await workspace.openOrStartIn('/code/julka', created);
+
+    expect([shown, backend.started]).toEqual([
+      null,
+      [{ session: 1, workingDir: created.path, resume: 's-2' }]
+    ]);
+  });
+
   it('starts a session in a worktree where none is open', async () => {
     const { backend, workspace } = setup();
     await workspace.addProject('/code/julka');
