@@ -18,7 +18,6 @@ export const commands = {
 	forgePullRequests: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<PullRequest[]>("forge_pull_requests", { path }, options),
 	planTicket: (path: string, number: number, title: string, options?: InvokeOptions) => __TAURI_INVOKE<TicketPlan>("plan_ticket", { path, number, title }, options),
 	openTicket: (path: string, number: number, title: string, base: string, branch: string, options?: InvokeOptions) => __TAURI_INVOKE<Worktree>("open_ticket", { path, number, title, base, branch }, options),
-	ticketWork: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<TicketWork[]>("ticket_work", { path }, options),
 	removeWorktree: (path: string, folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_worktree", { path, folder }, options),
 	quit: (options?: InvokeOptions) => __TAURI_INVOKE<null>("quit", undefined, options),
 };
@@ -73,7 +72,7 @@ export type Project = {
 };
 
 export type ProjectHistory = {
-	worktrees: Worktree[],
+	worktrees: WorktreeWork[],
 	sessions: PastSession[],
 };
 
@@ -132,22 +131,25 @@ export type Ticket = {
 	url: string,
 };
 
+export type TicketLabel = {
+	number: number,
+	title: string | null,
+};
+
 export type TicketPlan = {
 	base: string | null,
 	branch: string,
-};
-
-export type TicketWork = {
-	ticket: number,
-	branch: string,
-	title: string | null,
-	worktree: string | null,
 };
 
 export type Worktree = {
 	path: string,
 	branch: string | null,
 	main: boolean,
+};
+
+export type WorktreeWork = {
+	worktree: Worktree,
+	ticket: TicketLabel | null,
 };
 
 /* Tauri Specta runtime */

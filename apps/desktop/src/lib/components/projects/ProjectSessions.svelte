@@ -12,8 +12,9 @@
   import SessionIcon from '#lib/components/SessionIcon.svelte';
   import * as Sidebar from '#lib/components/ui/sidebar/index.js';
   import type { SessionId } from '#lib/bindings.js';
-  import type { SessionGroup, SessionRow, TicketLabel } from '#lib/workspace/sidebar.js';
-  import { readableTitle, shownTitle } from '#lib/forges/ticket-groups.js';
+  import type { SessionGroup, SessionRow } from '#lib/workspace/sidebar.js';
+  import type { TicketLabel } from '#lib/bindings.js';
+  import { readableTitle, shownTitle } from '#lib/forges/ticket-work.js';
   import { liveStatus, partitionGroups } from '#lib/workspace/activity.js';
 
   let {
@@ -64,7 +65,7 @@
   }
 </script>
 
-{#snippet sessionRow(row: SessionRow, ticket?: TicketLabel)}
+{#snippet sessionRow(row: SessionRow, ticket: TicketLabel | null = null)}
   <Sidebar.MenuSubItem>
     {#if row.kind === 'open'}
       {@const session = row.session}
@@ -165,7 +166,7 @@
               {/if}
               {#if group.ticket}
                 <span class="shrink-0 text-muted-foreground">#{group.ticket.number}</span>
-                <span class="truncate">{readableTitle(group.ticket.title)}</span>
+                <span class="truncate">{readableTitle(group.ticket.title ?? group.name)}</span>
               {:else}
                 <span class="shrink-0">{group.name}</span>
                 {#if group.head !== null}

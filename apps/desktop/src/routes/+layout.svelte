@@ -35,14 +35,14 @@
   provideWorkspace(workspace);
   provideFolders(tauriFolders);
   provideForges(new ProjectForges(tauriForges));
-  const lists = new ProjectLists(tauriForgeLists, tauriTicketWorktrees);
+  const lists = new ProjectLists(tauriForgeLists);
   provideLists(lists);
   provideBrowser(tauriBrowser);
   provideTicketLaunch(
     new TicketLaunch(
       tauriTicketWorktrees,
       (project, worktree) => workspace.openOrStartIn(project, worktree),
-      (project) => lists.reloadWork(project)
+      (project) => workspace.refreshPast(project)
     )
   );
   const quitting = new Quitting(registry, tauriLifecycle);

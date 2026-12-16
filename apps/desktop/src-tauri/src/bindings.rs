@@ -22,7 +22,6 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::forge_pull_requests,
             commands::plan_ticket,
             commands::open_ticket,
-            commands::ticket_work,
             commands::remove_worktree,
             lifecycle::quit
         ])

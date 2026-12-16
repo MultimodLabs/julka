@@ -5,8 +5,8 @@
   import TicketList from '#lib/components/forges/TicketList.svelte';
   import { pullRequestsName } from '#lib/forges/label.js';
   import type { ProjectLists } from '#lib/forges/project-lists.svelte.js';
-  import type { TicketStatus } from '#lib/forges/ticket-status.js';
-  import type { SessionStatus } from '#lib/sessions/status.js';
+  import { unstarted } from '#lib/forges/ticket-work.js';
+  import type { SessionGroup } from '#lib/workspace/sidebar.js';
   import type { ForgeAddress, Ticket } from '#lib/bindings.js';
 
   let {
@@ -14,17 +14,17 @@
     project,
     forge,
     lists,
+    groups,
     onOpen,
-    liveOf,
-    onAct
+    onStart
   }: {
     open: boolean;
     project: string;
     forge: ForgeAddress;
     lists: ProjectLists;
+    groups: SessionGroup[];
     onOpen: (url: string) => void;
-    liveOf: (status: TicketStatus) => SessionStatus | null;
-    onAct: (ticket: Ticket, status: TicketStatus) => void;
+    onStart: (ticket: Ticket) => void;
   } = $props();
 
   const pullRequests = $derived(pullRequestsName(forge.forge.kind));
@@ -49,15 +49,12 @@
       </Tabs.List>
       <Tabs.Content value="tickets" class="flex min-h-0 flex-1 flex-col">
         <TicketList
-          listing={lists.ticketsOf(project)}
-          section="toStart"
+          listing={unstarted(lists.ticketsOf(project), groups)}
           {onOpen}
           onRefresh={() => void lists.show(project, 'tickets')}
-          statusOf={(ticket: Ticket) => lists.statusOf(project, ticket)}
-          {liveOf}
-          onAct={(ticket: Ticket, status: TicketStatus) => {
+          onStart={(ticket: Ticket) => {
             open = false;
-            onAct(ticket, status);
+            onStart(ticket);
           }}
         />
       </Tabs.Content>

@@ -1,10 +1,10 @@
 import { SvelteMap } from 'svelte/reactivity';
-import type { PastSession, Worktree } from '#lib/bindings.js';
+import type { PastSession, Worktree, WorktreeWork } from '#lib/bindings.js';
 import type { SessionRegistry } from '#lib/sessions/registry.svelte.js';
 
 export class PastSessions {
   private readonly past = new SvelteMap<string, PastSession[]>();
-  private readonly worktrees = new SvelteMap<string, Worktree[]>();
+  private readonly worktrees = new SvelteMap<string, WorktreeWork[]>();
   private readonly failures = new SvelteMap<string, string>();
   private readonly requests = new SvelteMap<string, number>();
 
@@ -23,12 +23,12 @@ export class PastSessions {
 
   remember(path: string, worktree: Worktree): void {
     const known = this.worktrees.get(path) ?? [];
-    if (!known.some((seen) => seen.path === worktree.path)) {
-      this.worktrees.set(path, [...known, worktree]);
+    if (!known.some((seen) => seen.worktree.path === worktree.path)) {
+      this.worktrees.set(path, [...known, { worktree, ticket: null }]);
     }
   }
 
-  worktreesOf(path: string): Worktree[] {
+  worktreesOf(path: string): WorktreeWork[] {
     return this.worktrees.get(path) ?? [];
   }
 

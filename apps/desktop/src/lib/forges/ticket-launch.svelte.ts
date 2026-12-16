@@ -1,6 +1,5 @@
-import type { Ticket, TicketWork, Worktree } from '#lib/bindings.js';
+import type { Ticket, Worktree } from '#lib/bindings.js';
 import type { TicketWorktrees } from '#lib/backend/backend.js';
-import type { TicketStatus } from './ticket-status.js';
 
 const FALLBACK_BASE = 'main';
 
@@ -49,26 +48,6 @@ export class TicketLaunch {
       this.opened = null;
     } catch (error) {
       this.failure = error instanceof Error ? error.message : String(error);
-    } finally {
-      this.opening = false;
-    }
-  }
-
-  act(project: string, ticket: Ticket, status: TicketStatus): Promise<void> {
-    return status.kind === 'new'
-      ? this.prepare(project, ticket)
-      : this.resume(project, ticket, status.work);
-  }
-
-  async resume(project: string, ticket: Ticket, work: TicketWork): Promise<void> {
-    if (this.opening) return;
-    this.plans++;
-    this.opening = true;
-    try {
-      const plan = await this.worktrees.plan(project, ticket);
-      const base = plan.base ?? FALLBACK_BASE;
-      const worktree = await this.worktrees.open(project, ticket, base, work.branch);
-      await this.startOn(project, ticket, worktree);
     } finally {
       this.opening = false;
     }

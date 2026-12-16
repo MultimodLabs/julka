@@ -9,7 +9,7 @@ use julka_core::forges::{
 use julka_core::process::SystemProcessRunner;
 use julka_core::projects::{
     GitWorktreeManager, GitWorktrees, Project, ProjectRepository, ProjectTickets, TicketLinks,
-    TicketPlan, TicketWork, Worktree, WorktreeManager, WorktreeSource, plan_ticket_worktree,
+    TicketPlan, Worktree, WorktreeManager, WorktreeWork, plan_ticket_worktree,
 };
 use julka_core::providers::AgentProfile;
 use tauri::State;
@@ -73,7 +73,7 @@ pub fn running_sessions(supervisor: State<'_, AppSupervisor>) -> Vec<RunningSess
 #[derive(serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectHistory {
-    worktrees: Vec<Worktree>,
+    worktrees: Vec<WorktreeWork>,
     sessions: Vec<PastSession>,
 }
 
@@ -82,16 +82,17 @@ pub struct ProjectHistory {
 pub async fn list_sessions(
     supervisor: State<'_, AppSupervisor>,
     claude: State<'_, AppClaude>,
+    projects: State<'_, AppProjects>,
     working_dir: String,
 ) -> Result<ProjectHistory, String> {
     let launch = AgentLaunch::in_dir(&working_dir);
-    let project = PathBuf::from(&working_dir);
-    let worktrees = tauri::async_runtime::spawn_blocking(move || GitWorktrees.worktrees(&project))
-        .await
+    let git = GitWorktreeManager::default();
+    let worktrees = tickets(&git, projects.repository()?)
+        .work(Path::new(&working_dir))
         .map_err(|error| error.to_string())?;
     let folders: Vec<PathBuf> = worktrees
         .iter()
-        .map(|worktree| worktree.path.clone())
+        .map(|work| work.worktree.path.clone())
         .collect();
     let sessions = supervisor
         .list_sessions(&claude.current().command(&launch), &folders)
@@ -208,18 +209,6 @@ pub async fn remove_worktree(path: String, folder: String) -> Result<(), String>
     GitWorktreeManager::default()
         .remove(Path::new(&path), Path::new(&folder))
         .await
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command(async)]
-#[specta::specta]
-pub fn ticket_work(
-    projects: State<'_, AppProjects>,
-    path: String,
-) -> Result<Vec<TicketWork>, String> {
-    let git = GitWorktreeManager::default();
-    tickets(&git, projects.repository()?)
-        .work(Path::new(&path))
         .map_err(|error| error.to_string())
 }
 

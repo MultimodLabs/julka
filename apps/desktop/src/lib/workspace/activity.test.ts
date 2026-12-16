@@ -19,14 +19,15 @@ const group = (name: string, rows: SessionRow[], ticket = false): SessionGroup =
   name,
   head: name,
   rows,
-  ...(ticket ? { ticket: { number: 1, title: name } } : {})
+  ticket: ticket ? { number: 1, title: name } : null
 });
 
 const root = (rows: SessionRow[]): SessionGroup => ({
   folder: null,
   name: 'Stack',
   head: 'main',
-  rows
+  rows,
+  ticket: null
 });
 
 const names = (groups: SessionGroup[]) => groups.map((each) => each.name);

@@ -12,14 +12,16 @@ const project: SessionGroup = {
   folder: null,
   name: 'shop',
   head: 'release',
-  rows: [past('s-1', 'Fix the checkout'), past('s-2', 'Bump deps')]
+  rows: [past('s-1', 'Fix the checkout'), past('s-2', 'Bump deps')],
+  ticket: null
 };
 
 const worktree: SessionGroup = {
   folder: '/shop/worktrees/56064',
   name: '56064',
   head: 'fix/#56064-iban',
-  rows: [past('s-3', 'Read the ticket'), past('s-4', null)]
+  rows: [past('s-3', 'Read the ticket'), past('s-4', null)],
+  ticket: null
 };
 
 describe('session search', () => {
@@ -49,6 +51,14 @@ describe('session search', () => {
     expect(matching([project, worktree], 'ticket')).toEqual([
       { ...project, rows: [] },
       { ...worktree, rows: [worktree.rows[0]] }
+    ]);
+  });
+
+  it('drops a worktree without sessions whose name and branch do not match', () => {
+    const empty: SessionGroup = { ...worktree, rows: [] };
+
+    expect(matching([project, empty], 'checkout')).toEqual([
+      { ...project, rows: [project.rows[0]] }
     ]);
   });
 

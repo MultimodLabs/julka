@@ -5,6 +5,7 @@ import type {
   SessionId,
   SessionOrder,
   SessionUpdate,
+  TicketLabel,
   Worktree
 } from '#lib/bindings.js';
 import type { Backend } from './backend.js';
@@ -13,6 +14,7 @@ export class FakeBackend implements Backend {
   started: { session: SessionId; workingDir: string; resume: string | null }[] = [];
   pastSessions: PastSession[] = [];
   worktrees: Worktree[] = [];
+  tickets = new Map<string, TicketLabel>();
   listed: string[] = [];
   orders: { session: SessionId; order: SessionOrder }[] = [];
   failure: string | null = null;
@@ -37,7 +39,13 @@ export class FakeBackend implements Backend {
     this.listed.push(workingDir);
     await this.settle();
     if (this.listFailure !== null) throw new Error(this.listFailure);
-    return { worktrees: this.worktrees, sessions: this.pastSessions };
+    return {
+      worktrees: this.worktrees.map((worktree) => ({
+        worktree,
+        ticket: this.tickets.get(worktree.path) ?? null
+      })),
+      sessions: this.pastSessions
+    };
   }
 
   failingOrders: SessionId[] = [];

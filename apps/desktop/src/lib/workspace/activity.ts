@@ -36,9 +36,7 @@ export function partitionGroups(
   inView: (group: SessionGroup) => boolean = () => false
 ): Partition {
   const isActive = (group: SessionGroup) =>
-    (group.folder !== null && group.ticket !== undefined) ||
-    liveStatus(group) !== null ||
-    inView(group);
+    (group.folder !== null && group.ticket !== null) || liveStatus(group) !== null || inView(group);
   const active = groups
     .filter(isActive)
     .sort((one, other) => urgency(liveStatus(one)) - urgency(liveStatus(other)));

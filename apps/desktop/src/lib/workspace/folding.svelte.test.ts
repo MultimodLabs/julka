@@ -13,7 +13,8 @@ const worktree: SessionGroup = {
   rows: [
     { kind: 'past', past },
     { kind: 'open', session }
-  ]
+  ],
+  ticket: null
 };
 const nothingSelected = { searching: false, selectedSession: null, selectedPast: null };
 
