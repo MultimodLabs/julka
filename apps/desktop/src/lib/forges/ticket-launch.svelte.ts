@@ -42,7 +42,9 @@ export class TicketLaunch {
     this.opening = true;
     this.failure = null;
     try {
-      this.opened ??= await this.worktrees.open(project, ticket, this.base, this.branch);
+      if (this.opened?.branch !== this.branch) {
+        this.opened = await this.worktrees.open(project, ticket, this.base, this.branch);
+      }
       await this.startOn(project, ticket, this.opened);
       this.ticket = null;
       this.opened = null;

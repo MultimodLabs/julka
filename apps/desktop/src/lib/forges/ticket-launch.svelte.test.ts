@@ -138,6 +138,21 @@ describe('launching an agent on a ticket', () => {
     expect([worktrees.opened.length, started.length, launch.ticket]).toEqual([1, 1, null]);
   });
 
+  it('opens the branch chosen again after a failed start', async () => {
+    const { worktrees, started, failures, launch } = setup();
+    failures.push('claude could not start');
+    await launch.prepare('/code/shop', ticket);
+    await launch.launch();
+
+    launch.branch = 'feat/#58846-credit-memo';
+    await launch.launch();
+
+    expect([worktrees.opened.map((each) => each.branch), started.length]).toEqual([
+      ['fix/#58846-validate-credit-memo-amount', 'feat/#58846-credit-memo'],
+      1
+    ]);
+  });
+
   it('cannot be closed while it opens the worktree', async () => {
     const { holdStart, launch } = setup();
     await launch.prepare('/code/shop', ticket);
