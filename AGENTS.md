@@ -5,12 +5,12 @@ Two developers, one on macOS and one on Windows: everything must work on both.
 
 ## Product
 
-- Core: a task dashboard (ticket → worktree → agent → account → progress).
-- Accounts: multiple Claude accounts, plus GPT and Gemini, with no manual account switching.
+- Core: a task board (task → worktree → agent → account → progress).
+- Accounts: several accounts per provider (Claude Code, then OpenCode, Codex and Gemini), with no manual account switching.
 - Progress: a status, plus the agent's checklist.
-- Alerts: agent waiting for input, task done, error, quota almost exhausted.
+- Alerts: agent waiting for input, agent turn ended, error, quota almost exhausted.
 - UI: graphical, conversation-style, no raw terminal. Agent chatter is filtered out.
-- Tasks: created in Julka. Redmine and GitHub later.
+- Tasks: created in Julka, or from a GitHub ticket. Redmine is out of scope.
 - v1: one task = one agent. Multiple agents later.
 - Closing the window keeps Julka in the tray with its agents running. Quitting asks first if an agent is working, then stops every agent. Agents outliving Julka (a daemon) are not planned for v1.
 
