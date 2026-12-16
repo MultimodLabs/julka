@@ -172,99 +172,6 @@ describe('launching an agent on a ticket', () => {
     expect(opened).toEqual(['/code/shop']);
   });
 
-  it('continues a started ticket on its branch without asking', async () => {
-    const { worktrees, started, opened, launch } = setup();
-    const work = {
-      ticket: 58846,
-      branch: 'feat/#58846-renamed',
-      title: 'Validate credit memo amount',
-      worktree: '/code/worktrees/shop/feat-58846-renamed'
-    };
-
-    await launch.resume('/code/shop', ticket, work);
-
-    expect([worktrees.opened, started.map((each) => each.folder), opened, launch.ticket]).toEqual([
-      [{ project: '/code/shop', ticket: 58846, base: 'main', branch: 'feat/#58846-renamed' }],
-      ['/code/worktrees/shop/feat-58846-renamed'],
-      ['/code/shop'],
-      null
-    ]);
-  });
-
-  it('lets the caller say why a started ticket could not continue', async () => {
-    const { worktrees, launch } = setup();
-    worktrees.failure = 'git refused: no such branch';
-
-    await expect(
-      launch.resume('/code/shop', ticket, {
-        ticket: 58846,
-        branch: 'fix/#58846-x',
-        title: 'Validate credit memo amount',
-        worktree: null
-      })
-    ).rejects.toThrow('git refused: no such branch');
-  });
-
-  it('asks for a base and a branch before starting a new ticket', async () => {
-    const { worktrees, launch } = setup();
-
-    await launch.act('/code/shop', ticket, { kind: 'new' });
-
-    expect([launch.ticket, worktrees.opened]).toEqual([ticket, []]);
-  });
-
-  it('continues a started ticket right away', async () => {
-    const { worktrees, launch } = setup();
-    const work = {
-      ticket: 58846,
-      branch: 'fix/#58846-x',
-      title: 'Validate credit memo amount',
-      worktree: null
-    };
-
-    await launch.act('/code/shop', ticket, { kind: 'paused', work });
-
-    expect([launch.ticket, worktrees.opened.map((each) => each.branch)]).toEqual([
-      null,
-      ['fix/#58846-x']
-    ]);
-  });
-
-  it('continues a started ticket only once when asked twice', async () => {
-    const { worktrees, holdStart, launch } = setup();
-    const work = {
-      ticket: 58846,
-      branch: 'fix/#58846-x',
-      title: 'Validate credit memo amount',
-      worktree: null
-    };
-    const release = holdStart();
-
-    const first = launch.resume('/code/shop', ticket, work);
-    const second = launch.resume('/code/shop', ticket, work);
-    release();
-    await Promise.all([first, second]);
-
-    expect(worktrees.opened).toHaveLength(1);
-  });
-
-  it('drops a start still being planned once another ticket continues', async () => {
-    const { worktrees, launch } = setup();
-    const release = worktrees.hold();
-    const planning = launch.prepare('/code/shop', { ...ticket, number: 1 });
-
-    await launch.resume('/code/shop', ticket, {
-      ticket: 58846,
-      branch: 'fix/#58846-x',
-      title: 'Validate credit memo amount',
-      worktree: null
-    });
-    release();
-    await planning;
-
-    expect(launch.ticket).toBeNull();
-  });
-
   it('closes once the agent starts, without waiting for the progress to reload', async () => {
     const { reloading, launch } = setup();
     reloading.forever = true;
@@ -276,17 +183,12 @@ describe('launching an agent on a ticket', () => {
   });
 
   it('returns to the session already open on a ticket without touching its message box', async () => {
-    const { shown, opened, launch } = setup();
+    const { shown, started, opened, launch } = setup();
     shown.already = true;
-    const work = {
-      ticket: 58846,
-      branch: 'fix/#58846-x',
-      title: 'Validate credit memo amount',
-      worktree: '/code/worktrees/shop/fix-58846-x'
-    };
+    await launch.prepare('/code/shop', ticket);
 
-    await launch.resume('/code/shop', ticket, work);
+    await launch.launch();
 
-    expect(opened).toEqual(['/code/shop']);
+    expect([started, opened, launch.ticket]).toEqual([[], ['/code/shop'], null]);
   });
 });

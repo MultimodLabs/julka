@@ -3,7 +3,6 @@ import type {
   PullRequest,
   Ticket,
   TicketPlan,
-  TicketWork,
   Worktree,
   ProjectHistory,
   Project,
@@ -47,11 +46,7 @@ export interface ForgeLists {
   pullRequests(project: string): Promise<PullRequest[]>;
 }
 
-export interface TicketWorkSource {
-  work(project: string): Promise<TicketWork[]>;
-}
-
-export interface TicketWorktrees extends TicketWorkSource {
+export interface TicketWorktrees {
   plan(project: string, ticket: Ticket): Promise<TicketPlan>;
   open(project: string, ticket: Ticket, base: string, branch: string): Promise<Worktree>;
 }

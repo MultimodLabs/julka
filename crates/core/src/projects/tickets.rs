@@ -2,8 +2,8 @@ use std::fmt;
 use std::path::Path;
 
 use super::{
-    RemoteBranches, StorageError, TicketLinks, TicketWork, Worktree, WorktreeError,
-    WorktreeManager, WorktreeSource, open_ticket_worktree, ticket_work,
+    RemoteBranches, StorageError, TicketLinks, Worktree, WorktreeError, WorktreeManager,
+    WorktreeSource, WorktreeWork, open_ticket_worktree, worktree_work,
 };
 
 #[derive(Debug)]
@@ -64,16 +64,12 @@ where
         Ok(worktree)
     }
 
-    pub fn work(&self, project: &Path) -> Result<Vec<TicketWork>, TicketError> {
+    pub fn work(&self, project: &Path) -> Result<Vec<WorktreeWork>, TicketError> {
         let links = self
             .links
             .ticket_branches(&project.to_string_lossy())
             .map_err(TicketError::Storage)?;
-        Ok(ticket_work(
-            project,
-            links,
-            &self.worktrees.worktrees(project),
-        ))
+        Ok(worktree_work(&links, self.worktrees.worktrees(project)))
     }
 }
 
@@ -87,6 +83,7 @@ mod tests {
     use super::*;
     use crate::projects::{
         GitWorktreeManager, GitWorktrees, ProjectRepository, SqliteProjects, TicketBranch,
+        TicketLabel,
     };
     use crate::testing::git;
 
@@ -164,14 +161,17 @@ mod tests {
             .await
             .unwrap();
 
+        let work = tickets.work(&project).unwrap();
+
         assert_eq!(
-            tickets.work(&project).unwrap(),
-            vec![TicketWork {
-                ticket: 7,
-                branch: "fix/#7-cart".into(),
-                title: Some("Cart".into()),
-                worktree: Some(worktree.path),
-            }]
+            work.last(),
+            Some(&WorktreeWork {
+                worktree,
+                ticket: Some(TicketLabel {
+                    number: 7,
+                    title: Some("Cart".into()),
+                }),
+            })
         );
     }
 

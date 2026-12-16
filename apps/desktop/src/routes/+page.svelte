@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import ProjectHome from '#lib/components/forges/ProjectHome.svelte';
+  import NewTaskDialog from '#lib/components/forges/NewTaskDialog.svelte';
   import { visit } from '#lib/forges/visit.js';
   import * as Alert from '#lib/components/ui/alert/index.js';
   import * as Empty from '#lib/components/ui/empty/index.js';
@@ -18,14 +19,11 @@
     useTicketLaunch,
     useWorkspace
   } from '#lib/context.js';
-  import type { TicketStatus } from '#lib/forges/ticket-status.js';
   import TicketLaunchDialog from '#lib/components/forges/TicketLaunchDialog.svelte';
   import type { Ticket } from '#lib/bindings.js';
   import * as Resizable from '#lib/components/ui/resizable/index.js';
   import { matching, showsSessions } from '#lib/workspace/search.js';
-  import { withTickets } from '#lib/forges/ticket-groups.js';
   import { mostUrgent } from '#lib/workspace/activity.js';
-  import { liveOfWork } from '#lib/forges/ticket-sections.js';
   import { currentPlatform, togglesSidebar } from '#lib/layout/shortcuts.js';
   import MainHeader from '#lib/components/MainHeader.svelte';
   import SessionControls from '#lib/components/session/SessionControls.svelte';
@@ -45,6 +43,7 @@
   let sidebar = $state<ReturnType<typeof Resizable.Pane>>();
   let sidebarHidden = $state(false);
   let restarting = $state(false);
+  let choosingTask = $state(false);
 
   async function restart(session: SessionId) {
     restarting = true;
@@ -70,11 +69,7 @@
   }
 
   function visibleGroups(path: string) {
-    return withTickets(
-      matching(workspace.groupsOf(path, searching), query),
-      lists.workOf(path),
-      lists.ticketsOf(path).items ?? []
-    );
+    return matching(workspace.groupsOf(path, searching), query);
   }
 
   $effect(() => {
@@ -86,20 +81,13 @@
     }
   });
 
-  function actOnTicket(project: string, ticket: Ticket, status: TicketStatus) {
-    void attempt(() => ticketLaunch.act(project, ticket, status));
+  function startTicket(project: string, ticket: Ticket) {
+    void attempt(() => ticketLaunch.prepare(project, ticket));
   }
 
   function openInBrowser(url: string) {
     void attempt(() => browser.open(url));
   }
-
-  $effect(() => {
-    const paths = workspace.projects.map((project) => project.path);
-    untrack(() => {
-      paths.forEach((path) => void lists.reloadWork(path));
-    });
-  });
 
   $effect(() => {
     if (searching) {
@@ -193,10 +181,7 @@
           pastFailed={(session: string) => workspace.resumeFailureOf(session) !== null}
           onOpenPast={(session: string) => void workspace.openPast(path, session)}
           onRemoveWorktree={(folder: string) =>
-            attempt(async () => {
-              await workspace.removeWorktree(path, folder);
-              await lists.reloadWork(path);
-            })}
+            attempt(() => workspace.removeWorktree(path, folder))}
           onOpenWorktree={(folder: string) => attempt(() => workspace.openWorktree(path, folder))}
           onNewSessionIn={(folder: string) =>
             attempt(async () => {
@@ -260,19 +245,23 @@
             {#if forge}
               <ProjectHome
                 {project}
-                {forge}
-                {lists}
-                onOpen={openInBrowser}
+                groups={workspace.groupsOf(project.path)}
                 onStartClaude={() =>
                   attempt(async () => {
                     await workspace.startClaude();
                   })}
-                liveOf={(status: TicketStatus) =>
-                  status.kind === 'new'
-                    ? null
-                    : liveOfWork(visibleGroups(project.path), status.work)}
-                onActOnTicket={(ticket: Ticket, status: TicketStatus) =>
-                  actOnTicket(project.path, ticket, status)}
+                onNewTask={() => (choosingTask = true)}
+                onOpenWorktree={(folder: string) =>
+                  attempt(() => workspace.openWorktree(project.path, folder))}
+              />
+              <NewTaskDialog
+                bind:open={choosingTask}
+                project={project.path}
+                {forge}
+                {lists}
+                groups={workspace.groupsOf(project.path)}
+                onOpen={openInBrowser}
+                onStart={(ticket: Ticket) => startTicket(project.path, ticket)}
               />
             {:else}
               {@render projectView()}

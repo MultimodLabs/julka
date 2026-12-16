@@ -475,6 +475,20 @@ describe('workspace', () => {
     expect(groups.map((group) => group.rows.map((row) => row.kind))).toEqual([['past'], ['open']]);
   });
 
+  it('names each worktree after the ticket it works on, sessions or not', async () => {
+    const { backend, workspace } = setup();
+    const worktree = { path: '/code/julka/worktrees/fix-431', branch: 'fix/#431', main: false };
+    backend.worktrees = [{ path: '/code/julka', branch: 'release', main: true }, worktree];
+    backend.tickets.set(worktree.path, { number: 431, title: 'Lower the entry barrier' });
+    await workspace.addProject('/code/julka');
+    await settled();
+
+    expect(workspace.groupsOf('/code/julka').map((group) => group.ticket)).toEqual([
+      null,
+      { number: 431, title: 'Lower the entry barrier' }
+    ]);
+  });
+
   it('keeps every session in the project group when it has no worktree sessions', async () => {
     const { workspace } = await withPast('Fix the build', 'Add tests');
 

@@ -1,4 +1,4 @@
-import type { PastSession, Worktree } from '#lib/bindings.js';
+import type { PastSession, TicketLabel, WorktreeWork } from '#lib/bindings.js';
 import type { Session } from '#lib/sessions/session.svelte.js';
 import { folderName, samePath } from './paths.js';
 
@@ -7,14 +7,12 @@ export type SessionRow =
   | { kind: 'past'; past: PastSession }
   | { kind: 'starting'; start: number; folder: string };
 
-export type TicketLabel = { number: number; title: string };
-
 export type SessionGroup = {
   folder: string | null;
   name: string;
   head: string | null;
   rows: SessionRow[];
-  ticket?: TicketLabel;
+  ticket: TicketLabel | null;
 };
 
 export type StartingRow = Extract<SessionRow, { kind: 'starting' }>;
@@ -43,19 +41,30 @@ export function sessionRows(
 export function sessionGroups(
   project: string,
   rows: SessionRow[],
-  worktrees: Worktree[]
+  worktrees: WorktreeWork[]
 ): SessionGroup[] {
-  const own: SessionGroup = { folder: null, ...folderLabel(project, worktrees), rows: [] };
-  const groups = [own];
+  const group = (folder: string | null, path: string): SessionGroup => ({
+    folder,
+    ...folderLabel(path, worktrees),
+    rows: [],
+    ticket: workIn(path, worktrees)?.ticket ?? null
+  });
+  const own = group(null, project);
+  const groups = [
+    own,
+    ...worktrees
+      .filter((work) => !samePath(work.worktree.path, project))
+      .map((work) => group(work.worktree.path, work.worktree.path))
+  ];
   for (const row of rows) {
     const folder = folderOf(row);
-    const group = samePath(folder, project)
+    const found = samePath(folder, project)
       ? own
       : groups.find((candidate) => candidate.folder !== null && samePath(candidate.folder, folder));
-    if (group) {
-      group.rows.push(row);
+    if (found) {
+      found.rows.push(row);
     } else {
-      groups.push({ folder, ...folderLabel(folder, worktrees), rows: [row] });
+      groups.push({ ...group(folder, folder), rows: [row] });
     }
   }
   return groups;
@@ -63,11 +72,15 @@ export function sessionGroups(
 
 export function folderLabel(
   folder: string,
-  worktrees: Worktree[]
+  worktrees: WorktreeWork[]
 ): { name: string; head: string | null } {
-  const worktree = worktrees.find((candidate) => samePath(candidate.path, folder));
-  const head = worktree === undefined ? null : (worktree.branch ?? 'detached');
+  const work = workIn(folder, worktrees);
+  const head = work === undefined ? null : (work.worktree.branch ?? 'detached');
   return { name: folderName(folder), head };
+}
+
+export function workIn(folder: string, worktrees: WorktreeWork[]): WorktreeWork | undefined {
+  return worktrees.find((work) => samePath(work.worktree.path, folder));
 }
 
 function folderOf(row: SessionRow): string {

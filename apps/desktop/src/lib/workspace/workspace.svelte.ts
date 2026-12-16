@@ -9,6 +9,7 @@ import { ProjectFolding } from './folding.svelte.js';
 import { View } from './view.svelte.js';
 import {
   folderLabel,
+  workIn,
   sessionGroups,
   sessionRows,
   type SessionGroup,
@@ -270,11 +271,11 @@ export class Workspace {
   }
 
   async openWorktree(path: string, folder: string): Promise<void> {
-    const worktree = this.history.worktreesOf(path).find((known) => samePath(known.path, folder));
-    if (worktree === undefined) {
+    const work = workIn(folder, this.history.worktreesOf(path));
+    if (work === undefined) {
       throw new Error('This worktree no longer exists');
     }
-    await this.openOrStartIn(path, worktree);
+    await this.openOrStartIn(path, work.worktree);
   }
 
   async openOrStartIn(path: string, worktree: Worktree): Promise<Session | null> {
@@ -301,8 +302,7 @@ export class Workspace {
   }
 
   async startClaudeIn(path: string, folder: string): Promise<Session> {
-    const known = this.history.worktreesOf(path);
-    if (!known.some((worktree) => samePath(worktree.path, folder))) {
+    if (workIn(folder, this.history.worktreesOf(path)) === undefined) {
       throw new Error('This worktree no longer exists');
     }
     this.select(path);
