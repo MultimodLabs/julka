@@ -36,12 +36,6 @@ impl From<WorktreeError> for TicketError {
     }
 }
 
-impl From<StorageError> for TicketError {
-    fn from(error: StorageError) -> Self {
-        Self::Storage(error)
-    }
-}
-
 pub struct ProjectTickets<'a, G, S, L: ?Sized> {
     pub git: &'a G,
     pub worktrees: &'a S,
@@ -65,12 +59,16 @@ where
         let worktrees = self.worktrees.worktrees(project);
         let worktree = open_ticket_worktree(self.git, project, &worktrees, base, branch).await?;
         self.links
-            .link_ticket(&project.to_string_lossy(), ticket, branch, title)?;
+            .link_ticket(&project.to_string_lossy(), ticket, branch, title)
+            .map_err(TicketError::Storage)?;
         Ok(worktree)
     }
 
     pub fn work(&self, project: &Path) -> Result<Vec<TicketWork>, TicketError> {
-        let links = self.links.ticket_branches(&project.to_string_lossy())?;
+        let links = self
+            .links
+            .ticket_branches(&project.to_string_lossy())
+            .map_err(TicketError::Storage)?;
         Ok(ticket_work(
             project,
             links,
