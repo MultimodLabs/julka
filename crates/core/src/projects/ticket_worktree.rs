@@ -75,15 +75,7 @@ mod tests {
 
     use super::*;
     use crate::projects::GitWorktreeManager;
-    use crate::testing::git;
-
-    fn head_of(repository: &Path, reference: &str) -> String {
-        let output = std::process::Command::new("git")
-            .args(["-C", repository.to_str().unwrap(), "rev-parse", reference])
-            .output()
-            .unwrap();
-        String::from_utf8(output.stdout).unwrap().trim().to_string()
-    }
+    use crate::testing::{git, head_of};
 
     fn clone_of_a_remote() -> (TempDir, PathBuf, PathBuf) {
         let root = TempDir::new().unwrap();

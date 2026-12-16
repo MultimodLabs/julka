@@ -174,7 +174,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
-    use crate::testing::git;
+    use crate::testing::{git, git_output, head_of};
 
     fn repository() -> (TempDir, PathBuf) {
         let root = TempDir::new().unwrap();
@@ -420,14 +420,6 @@ mod tests {
         (root, upstream, project)
     }
 
-    fn head_of(repository: &Path, reference: &str) -> String {
-        let output = std::process::Command::new("git")
-            .args(["-C", repository.to_str().unwrap(), "rev-parse", reference])
-            .output()
-            .unwrap();
-        String::from_utf8(output.stdout).unwrap().trim().to_string()
-    }
-
     #[tokio::test]
     async fn fetching_brings_the_latest_commit_of_the_base() {
         let (_root, upstream, project) = clone_of_a_remote();
@@ -518,16 +510,10 @@ mod tests {
             .await
             .unwrap();
 
-        let upstream = std::process::Command::new("git")
-            .args([
-                "-C",
-                project.to_str().unwrap(),
-                "rev-parse",
-                "--abbrev-ref",
-                "fix/#1-x@{upstream}",
-            ])
-            .output()
-            .unwrap();
+        let upstream = git_output(
+            &project,
+            &["rev-parse", "--abbrev-ref", "fix/#1-x@{upstream}"],
+        );
         assert!(!upstream.status.success(), "{upstream:?}");
     }
 

@@ -28,6 +28,25 @@ pub struct CommandOutput {
     pub stderr: String,
 }
 
+const REPOSITORY_SETTINGS: [&str; 16] = [
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CONFIG",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_PREFIX",
+    "GIT_INTERNAL_SUPER_PREFIX",
+    "GIT_SHALLOW_FILE",
+    "GIT_COMMON_DIR",
+];
+
 pub async fn run_to_end(
     program: &str,
     args: &[&OsStr],
@@ -35,6 +54,9 @@ pub async fn run_to_end(
     env: &[(&str, &str)],
 ) -> io::Result<CommandOutput> {
     let mut command = Command::new(find_program(program, None, cwd));
+    for setting in REPOSITORY_SETTINGS {
+        command.env_remove(setting);
+    }
     command
         .args(args)
         .envs(env.iter().copied())
