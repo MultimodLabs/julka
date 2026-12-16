@@ -1031,19 +1031,22 @@ describe('workspace', () => {
     ]);
   });
 
-  it('keeps the agents of a worktree git refused to remove', async () => {
+  it('stops the agents of a worktree before git refuses to remove it', async () => {
     const { backend, store, workspace } = setup();
     await workspace.addProject('/code/julka');
     await settled();
     const created = { path: '/code/worktrees/julka/fix-1-x', branch: 'fix/#1-x', main: false };
     backend.worktrees = [created];
-    const session = await workspace.startClaudeInNew('/code/julka', created);
+    await workspace.startClaudeInNew('/code/julka', created);
     store.worktreeRefusal = 'git refused: contains modified or untracked files';
 
     await expect(workspace.removeWorktree('/code/julka', created.path)).rejects.toThrow(
       'contains modified or untracked files'
     );
-    expect([backend.orders, workspace.sessionsOf('/code/julka')]).toEqual([[], [session]]);
+    expect([backend.orders, workspace.sessionsOf('/code/julka')]).toEqual([
+      [{ session: 1, order: { type: 'stop' } }],
+      []
+    ]);
   });
 
   it('says why git kept a worktree', async () => {

@@ -263,10 +263,10 @@ export class Workspace {
 
   async removeWorktree(path: string, folder: string): Promise<void> {
     const working = this.sessionsOf(path).filter((session) => samePath(session.workingDir, folder));
-    await this.store.removeWorktree(path, folder);
     for (const session of working) {
       await this.stopAndForget(session.id);
     }
+    await this.store.removeWorktree(path, folder);
     await this.refreshPast(path);
   }
 
