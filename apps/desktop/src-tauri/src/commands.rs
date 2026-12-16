@@ -12,7 +12,7 @@ use julka_core::projects::{
     TicketPlan, Worktree, WorktreeManager, WorktreeWork, plan_ticket_worktree,
 };
 use julka_core::providers::AgentProfile;
-use tauri::State;
+use tauri::{Manager, State};
 
 use crate::adapter::AppClaude;
 
@@ -82,14 +82,19 @@ pub struct ProjectHistory {
 pub async fn list_sessions(
     supervisor: State<'_, AppSupervisor>,
     claude: State<'_, AppClaude>,
-    projects: State<'_, AppProjects>,
+    app: tauri::AppHandle,
     working_dir: String,
 ) -> Result<ProjectHistory, String> {
     let launch = AgentLaunch::in_dir(&working_dir);
-    let git = GitWorktreeManager::default();
-    let worktrees = tickets(&git, projects.repository()?)
-        .work(Path::new(&working_dir))
-        .map_err(|error| error.to_string())?;
+    let project = PathBuf::from(&working_dir);
+    let worktrees = tauri::async_runtime::spawn_blocking(move || {
+        let git = GitWorktreeManager::default();
+        tickets(&git, app.state::<AppProjects>().repository()?)
+            .work(&project)
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())??;
     let folders: Vec<PathBuf> = worktrees
         .iter()
         .map(|work| work.worktree.path.clone())
