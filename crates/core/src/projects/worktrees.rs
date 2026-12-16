@@ -71,14 +71,11 @@ mod tests {
     use super::*;
 
     fn git(dir: &Path, args: &[&str]) {
-        let inherited_git_settings = std::env::vars_os()
-            .map(|(name, _)| name)
-            .filter(|name| name.to_string_lossy().starts_with("GIT_"));
-        let mut command = Command::new("git");
-        for name in inherited_git_settings {
-            command.env_remove(name);
-        }
-        let status = command
+        let environment_without_git_settings =
+            std::env::vars_os().filter(|(name, _)| !name.to_string_lossy().starts_with("GIT_"));
+        let status = Command::new("git")
+            .env_clear()
+            .envs(environment_without_git_settings)
             .args([
                 "-c",
                 "user.name=Julka",
