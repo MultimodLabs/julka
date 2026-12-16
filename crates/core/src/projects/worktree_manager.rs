@@ -80,7 +80,7 @@ impl GitWorktreeManager {
     }
 
     async fn run(&self, project: &Path, args: &[&OsStr]) -> Result<(), WorktreeError> {
-        let output = run_to_end(&self.git, args, project)
+        let output = run_to_end(&self.git, args, project, &[("GIT_TERMINAL_PROMPT", "0")])
             .await
             .map_err(|error| WorktreeError::GitMissing(error.to_string()))?;
         if output.success {
@@ -371,6 +371,26 @@ mod tests {
             matches!(created, Err(WorktreeError::GitMissing(_))),
             "{created:?}"
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn git_never_waits_for_a_password_typed_in_a_terminal() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = TempDir::new().unwrap();
+        let fake_git = folder.path().join("git");
+        std::fs::write(
+            &fake_git,
+            "#!/bin/sh\necho \"prompt: $GIT_TERMINAL_PROMPT\" >&2\nexit 1\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake_git, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let fetched = GitWorktreeManager::with_git(fake_git.to_str().unwrap())
+            .fetch(folder.path(), "origin", "main")
+            .await;
+
+        assert_eq!(fetched, Err(WorktreeError::Refused("prompt: 0".into())));
     }
 
     #[test]

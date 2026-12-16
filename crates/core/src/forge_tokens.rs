@@ -24,7 +24,7 @@ impl TokenCommand {
 impl TokenSource for TokenCommand {
     async fn token(&self) -> Result<String, ForgeError> {
         let args: Vec<&OsStr> = self.args.iter().map(OsStr::new).collect();
-        let output = run_to_end(&self.program, &args, &std::env::temp_dir())
+        let output = run_to_end(&self.program, &args, &std::env::temp_dir(), &[])
             .await
             .map_err(|error| ForgeError::NoToken(format!("{}: {error}", self.program)))?;
         let printed = output.stdout.trim().to_string();

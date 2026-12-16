@@ -28,10 +28,16 @@ pub struct CommandOutput {
     pub stderr: String,
 }
 
-pub async fn run_to_end(program: &str, args: &[&OsStr], cwd: &Path) -> io::Result<CommandOutput> {
+pub async fn run_to_end(
+    program: &str,
+    args: &[&OsStr],
+    cwd: &Path,
+    env: &[(&str, &str)],
+) -> io::Result<CommandOutput> {
     let mut command = Command::new(find_program(program, None, cwd));
     command
         .args(args)
+        .envs(env.iter().copied())
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -552,7 +558,7 @@ mod tests {
 
     async fn short(program: &str, args: &[&str]) -> io::Result<CommandOutput> {
         let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
-        run_to_end(program, &args, &std::env::temp_dir()).await
+        run_to_end(program, &args, &std::env::temp_dir(), &[]).await
     }
 
     #[tokio::test]
