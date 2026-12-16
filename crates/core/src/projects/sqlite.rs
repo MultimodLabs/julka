@@ -69,8 +69,9 @@ impl ProjectRepository for SqliteProjects {
 #[cfg(test)]
 mod tests {
     use std::error::Error;
-    use std::fs;
     use std::path::PathBuf;
+
+    use tempfile::TempDir;
 
     use super::*;
 
@@ -78,10 +79,10 @@ mod tests {
         SqliteProjects::in_memory().unwrap()
     }
 
-    fn temp_file(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("julka-{name}-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        dir.join("julka.db")
+    fn temp_file() -> (TempDir, PathBuf) {
+        let folder = TempDir::new().unwrap();
+        let file = folder.path().join("julka.db");
+        (folder, file)
     }
 
     fn paths(store: &SqliteProjects) -> Vec<String> {
@@ -157,7 +158,7 @@ mod tests {
 
     #[test]
     fn projects_are_kept_between_runs() {
-        let file = temp_file("kept");
+        let (_folder, file) = temp_file();
         SqliteProjects::open(&file)
             .unwrap()
             .add("/code/julka")
@@ -166,12 +167,11 @@ mod tests {
         let reopened = SqliteProjects::open(&file).unwrap();
 
         assert_eq!(paths(&reopened), vec!["/code/julka"]);
-        fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
     #[test]
     fn a_store_written_by_a_newer_julka_is_refused() {
-        let file = temp_file("newer");
+        let (_folder, file) = temp_file();
         Connection::open(&file)
             .unwrap()
             .pragma_update(None, "user_version", 99)
@@ -186,7 +186,6 @@ mod tests {
                 .starts_with("the project list cannot be upgraded")
         );
         assert!(error.source().is_some());
-        fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
     #[test]
