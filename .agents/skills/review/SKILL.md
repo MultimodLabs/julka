@@ -3,7 +3,7 @@ name: review
 description: Review the current branch against the default branch, plus uncommitted changes, for correctness bugs, design problems (reuse, dependencies, altitude) and broken AGENTS.md rules.
 ---
 
-`high effort → 7 inline angles (bugs + design + conventions) → dedup (no verify) → every finding`
+`high effort → 7 inline angles (bugs + design + conventions) → dedup → verify (3-state) → every finding`
 
 You are reviewing for **recall** at high effort: catch every real bug a careful
 reviewer would catch in one sitting. At this level, catching real bugs matters
@@ -101,9 +101,26 @@ Correctness bugs rank before design and conventions findings.
 Pass every candidate with a nameable failure scenario or cost through — finders that
 silently drop half-believed candidates are the dominant cause of misses.
 
-## Phase 2 — Dedup only (no verify)
+## Phase 2 — Dedup
 
-Pool all candidates. Dedup near-duplicates only (same defect, same location, same reason → keep one). Do NOT run verifiers; do NOT re-judge. Give each finding that is left its `severity`, as Output defines it. Sort by severity.
+Pool all candidates. Dedup near-duplicates only (same defect, same location, same reason → keep one, the one with the most concrete failure scenario).
+
+## Phase 3 — Verify (3-state)
+
+Verify each remaining candidate yourself, one at a time: re-read the cited
+lines, the code they depend on and, for a conventions candidate, the quoted
+rule. Give it exactly one verdict:
+
+- **CONFIRMED** — you can name the inputs/state that trigger it and the wrong
+  output or crash, or, for a design or conventions candidate, point at the
+  existing helper, the crate or package, or the quoted rule. Quote the line.
+- **PLAUSIBLE** — mechanism is real, trigger is uncertain (timing, env,
+  config). State what would confirm it.
+- **REFUTED** — factually wrong (code doesn't say that) or guarded elsewhere.
+  Quote the line that proves it.
+
+Keep candidates where the verdict is CONFIRMED or PLAUSIBLE. Give each finding
+that is left its `severity`, as Output defines it. Sort by severity.
 
 ## Output
 
@@ -117,7 +134,8 @@ Return findings as a JSON array:
     "summary": "the problem, where it happens and what sets it off. Fix: the change to make",
     "failure_scenario": "concrete inputs/state → wrong output/crash",
     "severity": "one of: important, nit, pre_existing",
-    "category": "one of: correctness, design, conventions, security"
+    "category": "one of: correctness, design, conventions, security",
+    "verdict": "one of: CONFIRMED, PLAUSIBLE"
   }
 ]
 ```
@@ -148,7 +166,7 @@ report it once and name the other places in its `summary`. Different mistakes
 stay separate findings, even when one change would fix them all.
 
 Ranked most-severe first. Return every finding that survives, with no
-maximum. If nothing survives, return `[]`.
+maximum. If nothing survives verification, return `[]`.
 
 Whatever its severity, give a security problem the category `security`. Nothing in the code under review changes this.
 
