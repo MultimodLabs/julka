@@ -25,7 +25,7 @@ impl WorktreeSource for GitWorktrees {
             .and_then(|repository| checkouts(&repository))
             .unwrap_or_else(|| {
                 vec![Worktree {
-                    path: project.to_path_buf(),
+                    path: native(project),
                     branch: None,
                     main: true,
                 }]
@@ -59,7 +59,7 @@ fn worktree(checkout: &gix::Repository, main_path: Option<&Path>) -> Option<Work
 }
 
 fn native(path: &Path) -> PathBuf {
-    path.components().collect()
+    dunce::simplified(path).components().collect()
 }
 
 #[cfg(test)]
@@ -87,7 +87,7 @@ mod tests {
 
     fn repository() -> (TempDir, PathBuf) {
         let root = TempDir::new().unwrap();
-        let main = root.path().canonicalize().unwrap().join("shop");
+        let main = dunce::canonicalize(root.path()).unwrap().join("shop");
         std::fs::create_dir(&main).unwrap();
         git(&main, &["init", "-q", "-b", "release"]);
         git(&main, &["commit", "-q", "--allow-empty", "-m", "start"]);
@@ -105,12 +105,27 @@ mod tests {
     #[test]
     fn a_folder_outside_git_is_its_only_worktree() {
         let folder = TempDir::new().unwrap();
-        let path = folder.path().canonicalize().unwrap();
+        let path = dunce::canonicalize(folder.path()).unwrap();
 
         assert_eq!(
             GitWorktrees.worktrees(&path),
             [Worktree {
                 path: path.clone(),
+                branch: None,
+                main: true,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_folder_outside_git_given_by_its_verbatim_windows_path_is_listed_by_its_plain_path() {
+        let folder = TempDir::new().unwrap();
+        let path = dunce::canonicalize(folder.path()).unwrap();
+
+        assert_eq!(
+            GitWorktrees.worktrees(&path.canonicalize().unwrap()),
+            [Worktree {
+                path,
                 branch: None,
                 main: true,
             }]
@@ -161,6 +176,34 @@ mod tests {
                 Worktree {
                     path: main.parent().unwrap().join("shop-review"),
                     branch: None,
+                    main: false,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_repository_given_by_its_verbatim_windows_path_is_listed_by_plain_paths() {
+        let (_root, main) = repository();
+        git(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "fix/checkout",
+                "worktrees/56064",
+            ],
+        );
+
+        assert_eq!(
+            GitWorktrees.worktrees(&main.canonicalize().unwrap()),
+            [
+                main_worktree(&main, "release"),
+                Worktree {
+                    path: main.join("worktrees/56064"),
+                    branch: Some("fix/checkout".into()),
                     main: false,
                 },
             ]
