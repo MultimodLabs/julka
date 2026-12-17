@@ -13,7 +13,7 @@ mod worktrees;
 pub use bases::{BranchPlace, branch_place, default_base};
 pub use naming::{ticket_branch, ticket_of, worktree_path};
 pub use project::Project;
-pub use repository::{ProjectRepository, StorageError};
+pub use repository::ProjectRepository;
 pub use sqlite::SqliteProjects;
 pub use ticket_links::{TicketBranch, TicketLinks};
 pub use ticket_worktree::{TicketPlan, open_ticket_worktree, plan_ticket_worktree};

@@ -1,4 +1,4 @@
-use crate::projects::StorageError;
+use crate::storage::StorageError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketBranch {

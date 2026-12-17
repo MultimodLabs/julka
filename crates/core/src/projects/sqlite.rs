@@ -1,24 +1,8 @@
-use std::path::Path;
-use std::sync::Mutex;
+use rusqlite::{Row, params};
 
-use rusqlite::{Connection, Row, params};
-use rusqlite_migration::{M, Migrations};
+use crate::projects::{Project, ProjectRepository, TicketBranch, TicketLinks};
+use crate::storage::{Database, StorageError};
 
-use crate::projects::{Project, ProjectRepository, StorageError, TicketBranch, TicketLinks};
-
-const MIGRATION_STEPS: &[M<'static>] = &[
-    M::up("CREATE TABLE projects (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE);"),
-    M::up(
-        "CREATE TABLE ticket_branches (
-            project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
-            ticket INTEGER NOT NULL,
-            branch TEXT NOT NULL,
-            PRIMARY KEY (project_id, ticket, branch)
-        );",
-    ),
-    M::up("ALTER TABLE ticket_branches ADD COLUMN title TEXT;"),
-];
-const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_STEPS);
 const LATEST_TICKET_BRANCHES: &str = "SELECT link.ticket, link.branch, link.title
      FROM ticket_branches AS link
      JOIN projects ON projects.id = link.project_id
@@ -30,33 +14,18 @@ const LATEST_TICKET_BRANCHES: &str = "SELECT link.ticket, link.branch, link.titl
      ORDER BY link.ticket";
 
 pub struct SqliteProjects {
-    connection: Mutex<Connection>,
+    database: Database,
 }
 
 impl SqliteProjects {
-    pub fn open(file: &Path) -> Result<Self, StorageError> {
-        Self::prepare(Connection::open(file)?)
-    }
-
-    pub fn in_memory() -> Result<Self, StorageError> {
-        Self::prepare(Connection::open_in_memory()?)
-    }
-
-    fn prepare(mut connection: Connection) -> Result<Self, StorageError> {
-        MIGRATIONS.to_latest(&mut connection)?;
-        Ok(Self {
-            connection: Mutex::new(connection),
-        })
-    }
-
-    fn connection(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.connection.lock().expect("project store lock")
+    pub fn new(database: Database) -> Self {
+        Self { database }
     }
 }
 
 impl ProjectRepository for SqliteProjects {
     fn list(&self) -> Result<Vec<Project>, StorageError> {
-        let connection = self.connection();
+        let connection = self.database.connection();
         let mut query = connection.prepare("SELECT path FROM projects ORDER BY id")?;
         let paths = query.query_map([], |row| row.get::<_, String>(0))?;
         Ok(paths
@@ -68,7 +37,7 @@ impl ProjectRepository for SqliteProjects {
 
     fn add(&self, path: &str) -> Result<Project, StorageError> {
         let project = Project::at(path);
-        self.connection().execute(
+        self.database.connection().execute(
             "INSERT OR IGNORE INTO projects (path) VALUES (?1)",
             params![project.path],
         )?;
@@ -76,7 +45,7 @@ impl ProjectRepository for SqliteProjects {
     }
 
     fn remove(&self, path: &str) -> Result<(), StorageError> {
-        self.connection().execute(
+        self.database.connection().execute(
             "DELETE FROM projects WHERE path = ?1",
             params![Project::at(path).path],
         )?;
@@ -92,7 +61,7 @@ impl TicketLinks for SqliteProjects {
         branch: &str,
         title: &str,
     ) -> Result<(), StorageError> {
-        self.connection().execute(
+        self.database.connection().execute(
             "INSERT OR REPLACE INTO ticket_branches (project_id, ticket, branch, title)
              SELECT id, ?2, ?3, ?4 FROM projects WHERE path = ?1",
             params![Project::at(project).path, ticket, branch, title],
@@ -101,7 +70,7 @@ impl TicketLinks for SqliteProjects {
     }
 
     fn ticket_branches(&self, project: &str) -> Result<Vec<TicketBranch>, StorageError> {
-        let connection = self.connection();
+        let connection = self.database.connection();
         let mut query = connection.prepare(LATEST_TICKET_BRANCHES)?;
         let links = query.query_map(params![Project::at(project).path], ticket_branch)?;
         Ok(links.collect::<Result<_, _>>()?)
@@ -118,21 +87,15 @@ fn ticket_branch(row: &Row) -> rusqlite::Result<TicketBranch> {
 
 #[cfg(test)]
 mod tests {
-    use std::error::Error;
-    use std::path::PathBuf;
-
-    use tempfile::TempDir;
+    use rusqlite::Connection;
+    use rusqlite_migration::Migrations;
 
     use super::*;
+    use crate::storage::MIGRATION_STEPS;
+    use crate::testing::temp_file;
 
     fn store() -> SqliteProjects {
-        SqliteProjects::in_memory().unwrap()
-    }
-
-    fn temp_file() -> (TempDir, PathBuf) {
-        let folder = TempDir::new().unwrap();
-        let file = folder.path().join("julka.db");
-        (folder, file)
+        SqliteProjects::new(Database::in_memory().unwrap())
     }
 
     fn paths(store: &SqliteProjects) -> Vec<String> {
@@ -209,48 +172,13 @@ mod tests {
     #[test]
     fn projects_are_kept_between_runs() {
         let (_folder, file) = temp_file();
-        SqliteProjects::open(&file)
-            .unwrap()
+        SqliteProjects::new(Database::open(&file).unwrap())
             .add("/code/julka")
             .unwrap();
 
-        let reopened = SqliteProjects::open(&file).unwrap();
+        let reopened = SqliteProjects::new(Database::open(&file).unwrap());
 
         assert_eq!(paths(&reopened), vec!["/code/julka"]);
-    }
-
-    #[test]
-    fn a_store_written_by_a_newer_julka_is_refused() {
-        let (_folder, file) = temp_file();
-        Connection::open(&file)
-            .unwrap()
-            .pragma_update(None, "user_version", 99)
-            .unwrap();
-
-        let error = SqliteProjects::open(&file).err().unwrap();
-
-        assert!(matches!(error, StorageError::Migration(_)));
-        assert!(
-            error
-                .to_string()
-                .starts_with("the project list cannot be upgraded")
-        );
-        assert!(error.source().is_some());
-    }
-
-    #[test]
-    fn a_store_that_cannot_be_opened_is_an_error() {
-        let error = SqliteProjects::open(Path::new("/julka-missing-dir/julka.db"))
-            .err()
-            .unwrap();
-
-        assert!(matches!(error, StorageError::Database(_)));
-        assert!(
-            error
-                .to_string()
-                .starts_with("the project list is unavailable")
-        );
-        assert!(error.source().is_some());
     }
 
     fn linked(ticket: u32, branch: &str) -> TicketBranch {
@@ -380,14 +308,14 @@ mod tests {
     #[test]
     fn ticket_branches_are_kept_between_runs() {
         let (_folder, file) = temp_file();
-        let store = SqliteProjects::open(&file).unwrap();
+        let store = SqliteProjects::new(Database::open(&file).unwrap());
         store.add("/code/stack").unwrap();
         store
             .link_ticket("/code/stack", 450, "fix/#450-cache", "Cart")
             .unwrap();
         drop(store);
 
-        let reopened = SqliteProjects::open(&file).unwrap();
+        let reopened = SqliteProjects::new(Database::open(&file).unwrap());
 
         assert_eq!(
             reopened.ticket_branches("/code/stack").unwrap(),
@@ -427,7 +355,7 @@ mod tests {
         .unwrap();
         drop(old);
 
-        let reopened = SqliteProjects::open(&file).unwrap();
+        let reopened = SqliteProjects::new(Database::open(&file).unwrap());
 
         assert_eq!(
             reopened.ticket_branches("/code/stack").unwrap(),
