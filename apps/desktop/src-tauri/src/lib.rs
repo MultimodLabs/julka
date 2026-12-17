@@ -13,6 +13,7 @@ use julka_core::process::SystemProcessRunner;
 use std::error::Error;
 
 use julka_core::projects::SqliteProjects;
+use julka_core::storage::Database;
 use tauri::{App, Manager};
 
 const DATABASE_FILE: &str = "julka.db";
@@ -62,5 +63,6 @@ pub fn run() {
 fn open_projects(app: &App) -> Result<Box<dyn commands::ProjectStore>, Box<dyn Error>> {
     let data = app.path().app_data_dir()?;
     std::fs::create_dir_all(&data)?;
-    Ok(Box::new(SqliteProjects::open(&data.join(DATABASE_FILE))?))
+    let database = Database::open(&data.join(DATABASE_FILE))?;
+    Ok(Box::new(SqliteProjects::new(database)))
 }

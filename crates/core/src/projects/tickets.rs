@@ -2,9 +2,10 @@ use std::fmt;
 use std::path::Path;
 
 use super::{
-    RemoteBranches, StorageError, TicketLinks, Worktree, WorktreeError, WorktreeManager,
-    WorktreeSource, WorktreeWork, open_ticket_worktree, worktree_work,
+    RemoteBranches, TicketLinks, Worktree, WorktreeError, WorktreeManager, WorktreeSource,
+    WorktreeWork, open_ticket_worktree, worktree_work,
 };
+use crate::storage::StorageError;
 
 #[derive(Debug)]
 pub enum TicketError {
@@ -85,6 +86,7 @@ mod tests {
         GitWorktreeManager, GitWorktrees, ProjectRepository, SqliteProjects, TicketBranch,
         TicketLabel,
     };
+    use crate::storage::Database;
     use crate::testing::git;
 
     fn shop() -> (TempDir, PathBuf, SqliteProjects) {
@@ -96,7 +98,7 @@ mod tests {
         git(&upstream, &["commit", "-q", "--allow-empty", "-m", "start"]);
         git(&base, &["clone", "-q", upstream.to_str().unwrap(), "shop"]);
         let project = base.join("shop");
-        let store = SqliteProjects::in_memory().unwrap();
+        let store = SqliteProjects::new(Database::in_memory().unwrap());
         store.add(project.to_str().unwrap()).unwrap();
         (root, project, store)
     }
@@ -202,7 +204,7 @@ mod tests {
         assert!(
             unavailable
                 .to_string()
-                .starts_with("the project list is unavailable")
+                .starts_with("Julka's data is unavailable")
         );
         assert!(refused.source().is_some() && unavailable.source().is_some());
     }

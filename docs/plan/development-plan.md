@@ -149,7 +149,7 @@ Each work item lists what to build, how to know it is done, and the tests that m
   - Deliver: sanitised fixtures in `crates/core/tests/fixtures/`, a line per finding in the fixtures `README.md`, and a short "Findings" note appended to this work item (entries' fields, whether the full list is resent each time, whether the env var is needed, how product-like the wording gets, what free summaries exist).
   - Done when: the note says go or no-go for D9. On no-go, stop and tell the developer; the fallback to discuss is an agent-callable status tool (see T3.8).
 
-- [ ] **T0.3 `refactor(core): share one database and one migration list`**
+- [x] **T0.3 `refactor(core): share one database and one migration list`**
   - Today `SqliteProjects` owns its connection and a private migration list; a second repository would fight over `PRAGMA user_version` (gap analysis F4).
   - Coordinate first: the GitHub work under way adds a table of its own. Agree which lands first; the other rebases onto the shared migration list.
   - Add a `storage` module that opens `julka.db` and owns the single migration list. `SqliteProjects` borrows it. Make `StorageError` wording independent of projects.

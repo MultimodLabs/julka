@@ -5,6 +5,7 @@ pub mod forges;
 pub mod process;
 pub mod projects;
 pub mod providers;
+pub mod storage;
 
 #[cfg(test)]
 mod testing;

@@ -1,5 +1,7 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+use tempfile::TempDir;
 
 pub(crate) fn git(dir: &Path, args: &[&str]) {
     let output = git_output(dir, args);
@@ -27,4 +29,10 @@ pub(crate) fn git_output(dir: &Path, args: &[&str]) -> Output {
 pub(crate) fn head_of(repository: &Path, reference: &str) -> String {
     let output = git_output(repository, &["rev-parse", reference]);
     String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+pub(crate) fn temp_file() -> (TempDir, PathBuf) {
+    let folder = TempDir::new().unwrap();
+    let file = folder.path().join("julka.db");
+    (folder, file)
 }
