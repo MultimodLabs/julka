@@ -68,7 +68,7 @@ Out of scope for this plan: several agents working on one task at the same time,
 A separate session owns the project glossary. Until it lands, use these words in code and UI, and rename later if the glossary says otherwise.
 
 - **Task**: one unit of work with a title, an objective and a stage. `AGENTS.md` already uses this word. A task may have sub-tasks.
-- **Stage**: where the task stands in the workflow (`todo`, `in_progress`, `in_review`, `done`, `archived`).
+- **Stage**: where the task stands in the workflow (`todo`, `in_progress`, `in_review`, `done`). Archiving hides a task and keeps its stage, so unarchiving puts it back in its column.
 - **Conversation**: one durable agent conversation, identified by the agent's own id (the ACP session id). A task has several over time: build, review, spec.
 - **Run**: one live agent process (today's `SessionId(u32)`). It dies with the process. Never store it.
 - **Account**: one login of one provider, isolated in its own config folder.
@@ -164,7 +164,7 @@ Each work item lists what to build, how to know it is done, and the tests that m
 
 ### Phase 1: a manual board
 
-- [ ] **T1.1 `feat(core): model tasks and their stages`** (needs T0.3)
+- [x] **T1.1 `feat(core): model tasks and their stages`** (needs T0.3)
   - New `crates/core/src/tasks/`: `Task`, `TaskId`, `Stage`, and stage transitions as pure functions. A developer may move a task between any two stages. `archived` is reachable from any stage and reversible. Which moves an agent's activity may cause is T2.4's concern.
   - Position inside a column is an ordered value that survives inserting between two cards.
   - Tests: every transition rule; ordering after insert, move and archive.
