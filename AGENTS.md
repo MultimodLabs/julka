@@ -45,4 +45,4 @@ Two developers, one on macOS and one on Windows: everything must work on both.
 ## Gotchas
 
 - Launch Claude Code from the repository root so this file loads at start; an area's file loads once a file of that area is read.
-- CI runs on Linux only: code behind `cfg(windows)` is never compiled there.
+- CI builds the app on Linux only. On Windows it checks and tests the core alone.
