@@ -156,7 +156,7 @@ Each work item lists what to build, how to know it is done, and the tests that m
   - Done when: behaviour is unchanged, an existing database with the old `user_version` still opens, and a second repository can add a migration without touching `projects/`.
   - Tests: opening a database created by the previous version; migrations apply once and in order.
 
-- [ ] **T0.4 `ci: run the core's tests on Windows`**
+- [x] **T0.4 `ci: run the core's tests on Windows`**
   - Add a Windows job to `.github/workflows/ci.yml` that runs the tests of `julka-core` only. The repository is public, so the runner is free. This job would have caught the path and file-lock bugs fixed in pull request #12.
   - Keep the coverage gate on Linux. Do not build the desktop app on Windows in CI.
   - Then drop the "CI runs on Linux only" gotcha from `AGENTS.md`, or reword it to what is still true (the UI is not built on Windows).
