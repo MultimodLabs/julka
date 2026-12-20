@@ -169,7 +169,7 @@ Each work item lists what to build, how to know it is done, and the tests that m
   - Position inside a column is an ordered value that survives inserting between two cards.
   - Tests: every transition rule; ordering after insert, move and archive.
 
-- [ ] **T1.2 `feat(core): store tasks in SQLite`** (needs T1.1)
+- [x] **T1.2 `feat(core): store tasks in SQLite`** (needs T1.1)
   - `TaskRepository` trait plus SQLite implementation, same pattern as `ProjectRepository`. Operations: create, list by project (archived excluded unless asked), update title and objective, move (stage and position), archive, unarchive.
   - Deleting a project deletes its tasks in the same transaction.
   - Tests: through the trait, on a temporary file.
