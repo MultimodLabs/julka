@@ -6,6 +6,7 @@ pub mod process;
 pub mod projects;
 pub mod providers;
 pub mod storage;
+pub mod tasks;
 
 #[cfg(test)]
 mod testing;
