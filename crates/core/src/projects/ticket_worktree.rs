@@ -79,7 +79,7 @@ mod tests {
 
     fn clone_of_a_remote() -> (TempDir, PathBuf, PathBuf) {
         let root = TempDir::new().unwrap();
-        let base = root.path().canonicalize().unwrap();
+        let base = dunce::canonicalize(root.path()).unwrap();
         let upstream = base.join("upstream");
         std::fs::create_dir(&upstream).unwrap();
         git(&upstream, &["init", "-q", "-b", "main"]);

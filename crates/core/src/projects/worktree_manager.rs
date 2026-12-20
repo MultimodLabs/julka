@@ -178,7 +178,7 @@ mod tests {
 
     fn repository() -> (TempDir, PathBuf) {
         let root = TempDir::new().unwrap();
-        let main = root.path().canonicalize().unwrap().join("shop");
+        let main = dunce::canonicalize(root.path()).unwrap().join("shop");
         std::fs::create_dir(&main).unwrap();
         git(&main, &["init", "-q", "-b", "main"]);
         git(&main, &["commit", "-q", "--allow-empty", "-m", "start"]);
@@ -412,7 +412,7 @@ mod tests {
 
     fn clone_of_a_remote() -> (TempDir, PathBuf, PathBuf) {
         let (root, upstream) = repository();
-        let project = root.path().canonicalize().unwrap().join("clone");
+        let project = dunce::canonicalize(root.path()).unwrap().join("clone");
         git(
             root.path(),
             &["clone", "-q", upstream.to_str().unwrap(), "clone"],
@@ -531,7 +531,7 @@ mod tests {
                 "narrow",
             ],
         );
-        let project = root.path().canonicalize().unwrap().join("narrow");
+        let project = dunce::canonicalize(root.path()).unwrap().join("narrow");
 
         GitWorktreeManager::default()
             .fetch(&project, "origin", "develop")
