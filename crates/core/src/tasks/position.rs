@@ -7,6 +7,14 @@ impl Position {
     pub fn between(before: Option<&Position>, after: Option<&Position>) -> Option<Position> {
         FractionalIndex::new(before.map(|p| &p.0), after.map(|p| &p.0)).map(Position)
     }
+
+    pub(crate) fn to_text(&self) -> String {
+        self.0.to_string()
+    }
+
+    pub(crate) fn from_text(text: &str) -> Option<Position> {
+        FractionalIndex::from_string(text).ok().map(Position)
+    }
 }
 
 #[cfg(test)]
@@ -55,6 +63,18 @@ mod tests {
             assert!(first < squeezed && squeezed < last);
             last = squeezed;
         }
+    }
+
+    #[test]
+    fn a_position_read_back_from_its_text_is_the_same() {
+        let position = Position::between(Some(&first()), None).unwrap();
+
+        assert_eq!(Position::from_text(&position.to_text()), Some(position));
+    }
+
+    #[test]
+    fn a_text_that_is_not_a_position_is_refused() {
+        assert_eq!(Position::from_text("not hex"), None);
     }
 
     #[test]

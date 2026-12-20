@@ -17,6 +17,17 @@ pub(crate) const MIGRATION_STEPS: &[M<'static>] = &[
         );",
     ),
     M::up("ALTER TABLE ticket_branches ADD COLUMN title TEXT;"),
+    M::up(
+        "CREATE TABLE tasks (
+            id INTEGER PRIMARY KEY,
+            project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            objective TEXT NOT NULL,
+            stage TEXT NOT NULL,
+            position TEXT NOT NULL,
+            archived INTEGER NOT NULL DEFAULT 0
+        );",
+    ),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_STEPS);
 
