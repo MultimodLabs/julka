@@ -174,7 +174,7 @@ Each work item lists what to build, how to know it is done, and the tests that m
   - Deleting a project deletes its tasks in the same transaction.
   - Tests: through the trait, on a temporary file.
 
-- [ ] **T1.3 `feat(desktop): expose tasks to the UI`** (needs T1.2)
+- [x] **T1.3 `feat(desktop): expose tasks to the UI`** (needs T1.2)
   - Tauri commands that call the core and map errors, nothing else. `TaskStore` interface in `lib/backend/`, Tauri implementation, and a fake that behaves like the real one (naming, failures, ordering). Regenerate bindings.
   - Tests: the bindings test passes; the fake has its own tests for ordering and failures.
 

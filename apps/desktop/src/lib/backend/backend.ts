@@ -9,7 +9,10 @@ import type {
   RunningSession,
   SessionId,
   SessionOrder,
-  SessionUpdate
+  SessionUpdate,
+  Stage,
+  Task,
+  TaskId
 } from '#lib/bindings.js';
 
 export interface Backend {
@@ -35,6 +38,16 @@ export interface ProjectStore {
   add(path: string): Promise<Project>;
   remove(path: string): Promise<void>;
   removeWorktree(project: string, folder: string): Promise<void>;
+}
+
+export interface TaskStore {
+  list(project: string): Promise<Task[]>;
+  listArchived(project: string): Promise<Task[]>;
+  create(project: string, title: string, objective: string): Promise<Task>;
+  update(task: TaskId, title: string, objective: string): Promise<void>;
+  move(task: TaskId, stage: Stage, above: TaskId | null, below: TaskId | null): Promise<void>;
+  archive(task: TaskId): Promise<void>;
+  unarchive(task: TaskId): Promise<void>;
 }
 
 export interface ForgeLocator {

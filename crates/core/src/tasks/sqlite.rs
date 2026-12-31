@@ -1,5 +1,5 @@
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRef};
-use rusqlite::{Connection, Row, ToSql, params};
+use rusqlite::{Connection, OptionalExtension, Row, ToSql, params};
 
 use crate::projects::Project;
 use crate::storage::Database;
@@ -8,7 +8,7 @@ use crate::tasks::{Position, Stage, Task, TaskError, TaskId, TaskRepository};
 const TASKS_OF_PROJECT: &str = "SELECT tasks.id, title, objective, stage, position, archived
      FROM tasks JOIN projects ON projects.id = tasks.project_id
      WHERE projects.path = ?1 AND archived = ?2
-     ORDER BY tasks.id";
+     ORDER BY position, tasks.id";
 
 pub struct SqliteTasks {
     database: Database,
@@ -27,8 +27,7 @@ impl SqliteTasks {
     }
 
     fn change(&self, id: TaskId, sql: &str, values: &[&dyn ToSql]) -> Result<(), TaskError> {
-        let changed = self.database.connection().execute(sql, values)?;
-        match changed {
+        match self.database.connection().execute(sql, values)? {
             0 => Err(TaskError::UnknownTask(id)),
             _ => Ok(()),
         }
@@ -39,20 +38,15 @@ impl TaskRepository for SqliteTasks {
     fn create(&self, project: &str, title: &str, objective: &str) -> Result<Task, TaskError> {
         let path = Project::at(project).path;
         let connection = self.database.connection();
-        let last = last_to_do(&connection, &path)?;
-        let position = Position::between(last.as_ref(), None).expect("a place after the last");
-        let created = connection.execute(
+        let project = project_at(&connection, &path)?;
+        let position = below_the_last(&connection, project, Stage::Todo)?;
+        let id = connection.query_row(
             "INSERT INTO tasks (project_id, title, objective, stage, position)
-             SELECT id, ?2, ?3, ?4, ?5 FROM projects WHERE path = ?1",
-            params![path, title, objective, Stage::Todo, position],
+             VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
+            params![project, title, objective, Stage::Todo, position],
+            |row| row.get(0),
         )?;
-        match created {
-            0 => Err(TaskError::UnknownProject(path)),
-            _ => {
-                let id = TaskId(connection.last_insert_rowid());
-                Ok(Task::new(id, title, objective, position))
-            }
-        }
+        Ok(Task::new(TaskId(id), title, objective, position))
     }
 
     fn list(&self, project: &str) -> Result<Vec<Task>, TaskError> {
@@ -71,12 +65,29 @@ impl TaskRepository for SqliteTasks {
         )
     }
 
-    fn move_to(&self, task: TaskId, stage: Stage, position: &Position) -> Result<(), TaskError> {
-        self.change(
-            task,
+    fn move_to(
+        &self,
+        task: TaskId,
+        stage: Stage,
+        above: Option<TaskId>,
+        below: Option<TaskId>,
+    ) -> Result<(), TaskError> {
+        let connection = self.database.connection();
+        let (project, _) = home_of(&connection, task)?;
+        let column = Column {
+            project,
+            stage,
+            moved: task,
+        };
+        let above = column.place_of(&connection, above)?;
+        let below = column.place_of(&connection, below)?;
+        let position = Position::between(above.as_ref(), below.as_ref())
+            .ok_or(TaskError::NeighboursOutOfOrder)?;
+        connection.execute(
             "UPDATE tasks SET stage = ?2, position = ?3 WHERE id = ?1",
             params![task.0, stage, position],
-        )
+        )?;
+        Ok(())
     }
 
     fn archive(&self, task: TaskId) -> Result<(), TaskError> {
@@ -88,24 +99,86 @@ impl TaskRepository for SqliteTasks {
     }
 
     fn unarchive(&self, task: TaskId) -> Result<(), TaskError> {
-        self.change(
-            task,
-            "UPDATE tasks SET archived = 0 WHERE id = ?1",
-            params![task.0],
-        )
+        let connection = self.database.connection();
+        let (project, stage) = home_of(&connection, task)?;
+        let position = below_the_last(&connection, project, stage)?;
+        connection.execute(
+            "UPDATE tasks SET archived = 0, position = ?2 WHERE id = ?1",
+            params![task.0, position],
+        )?;
+        Ok(())
     }
 }
 
-fn last_to_do(connection: &Connection, project: &str) -> Result<Option<Position>, TaskError> {
-    let mut query = connection.prepare(
-        "SELECT position FROM tasks JOIN projects ON projects.id = tasks.project_id
-         WHERE projects.path = ?1 AND stage = ?2",
-    )?;
-    let positions = query.query_map(params![project, Stage::Todo], |row| row.get(0))?;
-    Ok(positions
-        .collect::<Result<Vec<Position>, _>>()?
-        .into_iter()
-        .max())
+struct Column {
+    project: i64,
+    stage: Stage,
+    moved: TaskId,
+}
+
+impl Column {
+    fn place_of(
+        &self,
+        connection: &Connection,
+        neighbour: Option<TaskId>,
+    ) -> Result<Option<Position>, TaskError> {
+        let Some(neighbour) = neighbour else {
+            return Ok(None);
+        };
+        found(
+            connection.query_row(
+                "SELECT position FROM tasks
+                 WHERE id = ?1 AND id <> ?2 AND project_id = ?3 AND stage = ?4 AND archived = 0",
+                params![neighbour.0, self.moved.0, self.project, self.stage],
+                |row| row.get(0),
+            ),
+            TaskError::MisplacedNeighbour(neighbour),
+        )
+        .map(Some)
+    }
+}
+
+fn home_of(connection: &Connection, task: TaskId) -> Result<(i64, Stage), TaskError> {
+    found(
+        connection.query_row(
+            "SELECT project_id, stage FROM tasks WHERE id = ?1",
+            [task.0],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ),
+        TaskError::UnknownTask(task),
+    )
+}
+
+fn project_at(connection: &Connection, path: &str) -> Result<i64, TaskError> {
+    found(
+        connection.query_row("SELECT id FROM projects WHERE path = ?1", [path], |row| {
+            row.get(0)
+        }),
+        TaskError::UnknownProject(path.to_string()),
+    )
+}
+
+fn found<T>(row: rusqlite::Result<T>, missing: TaskError) -> Result<T, TaskError> {
+    row.optional()?.ok_or(missing)
+}
+
+fn below_the_last(
+    connection: &Connection,
+    project: i64,
+    stage: Stage,
+) -> Result<Position, TaskError> {
+    connection
+        .query_row(
+            "SELECT position FROM tasks WHERE project_id = ?1 AND stage = ?2
+             ORDER BY position DESC LIMIT 1",
+            params![project, stage],
+            |row| row.get(0),
+        )
+        .optional()
+        .map(|last: Option<Position>| {
+            Position::between(last.as_ref(), None).expect("a place below the last")
+        })
+        .map_err(TaskError::from)
 }
 
 fn task(row: &Row) -> rusqlite::Result<Task> {
@@ -252,16 +325,13 @@ mod tests {
     }
 
     #[test]
-    fn a_moved_task_keeps_its_stage_and_place() {
+    fn a_moved_task_keeps_its_stage() {
         let (_projects, tasks) = stores();
         let task = tasks.create(SHOP, "Fix", "").unwrap();
-        let place = Position::between(Some(&task.position), None).unwrap();
 
-        tasks.move_to(task.id, Stage::InReview, &place).unwrap();
+        tasks.move_to(task.id, Stage::InReview, None, None).unwrap();
 
-        let moved = &tasks.list(SHOP).unwrap()[0];
-        assert_eq!(moved.stage, Stage::InReview);
-        assert_eq!(moved.position, place);
+        assert_eq!(tasks.list(SHOP).unwrap()[0].stage, Stage::InReview);
     }
 
     #[test]
@@ -270,10 +340,123 @@ mod tests {
         let task = tasks.create(SHOP, "Fix", "").unwrap();
 
         for stage in [Stage::Todo, Stage::InProgress, Stage::InReview, Stage::Done] {
-            tasks.move_to(task.id, stage, &task.position).unwrap();
+            tasks.move_to(task.id, stage, None, None).unwrap();
 
             assert_eq!(tasks.list(SHOP).unwrap()[0].stage, stage);
         }
+    }
+
+    #[test]
+    fn tasks_are_listed_in_their_order() {
+        let (_projects, tasks) = stores();
+        let first = tasks.create(SHOP, "First", "").unwrap();
+        let second = tasks.create(SHOP, "Second", "").unwrap();
+        let third = tasks.create(SHOP, "Third", "").unwrap();
+
+        tasks
+            .move_to(third.id, Stage::Todo, Some(first.id), Some(second.id))
+            .unwrap();
+
+        assert_eq!(
+            titles(tasks.list(SHOP).unwrap()),
+            vec!["First", "Third", "Second"]
+        );
+    }
+
+    #[test]
+    fn a_task_moved_below_the_last_one_goes_to_the_bottom() {
+        let (_projects, tasks) = stores();
+        let first = tasks.create(SHOP, "First", "").unwrap();
+        let second = tasks.create(SHOP, "Second", "").unwrap();
+
+        tasks
+            .move_to(first.id, Stage::Todo, Some(second.id), None)
+            .unwrap();
+
+        assert_eq!(titles(tasks.list(SHOP).unwrap()), vec!["Second", "First"]);
+    }
+
+    #[test]
+    fn a_task_moved_above_the_first_one_goes_to_the_top() {
+        let (_projects, tasks) = stores();
+        let first = tasks.create(SHOP, "First", "").unwrap();
+        let second = tasks.create(SHOP, "Second", "").unwrap();
+
+        tasks
+            .move_to(second.id, Stage::Todo, None, Some(first.id))
+            .unwrap();
+
+        assert_eq!(titles(tasks.list(SHOP).unwrap()), vec!["Second", "First"]);
+    }
+
+    #[test]
+    fn neighbours_given_in_the_wrong_order_are_refused() {
+        let (_projects, tasks) = stores();
+        let first = tasks.create(SHOP, "First", "").unwrap();
+        let second = tasks.create(SHOP, "Second", "").unwrap();
+        let third = tasks.create(SHOP, "Third", "").unwrap();
+
+        let refused = tasks.move_to(third.id, Stage::Todo, Some(second.id), Some(first.id));
+
+        assert!(matches!(refused, Err(TaskError::NeighboursOutOfOrder)));
+    }
+
+    #[test]
+    fn a_neighbour_that_no_longer_exists_is_refused() {
+        let (_projects, tasks) = stores();
+        let task = tasks.create(SHOP, "Fix", "").unwrap();
+
+        let refused = tasks.move_to(task.id, Stage::Todo, Some(TaskId(42)), None);
+
+        assert!(matches!(
+            refused,
+            Err(TaskError::MisplacedNeighbour(TaskId(42)))
+        ));
+    }
+
+    #[test]
+    fn a_neighbour_of_another_column_is_refused() {
+        let (_projects, tasks) = stores();
+        let first = tasks.create(SHOP, "First", "").unwrap();
+        let second = tasks.create(SHOP, "Second", "").unwrap();
+
+        let refused = tasks.move_to(second.id, Stage::Done, Some(first.id), None);
+
+        assert!(matches!(refused, Err(TaskError::MisplacedNeighbour(id)) if id == first.id));
+    }
+
+    #[test]
+    fn a_neighbour_of_another_project_is_refused() {
+        let (projects, tasks) = stores();
+        projects.add("/code/blog").unwrap();
+        let blog = tasks.create("/code/blog", "Blog task", "").unwrap();
+        let shop = tasks.create(SHOP, "Shop task", "").unwrap();
+
+        let refused = tasks.move_to(shop.id, Stage::Todo, Some(blog.id), None);
+
+        assert!(matches!(refused, Err(TaskError::MisplacedNeighbour(id)) if id == blog.id));
+    }
+
+    #[test]
+    fn an_archived_neighbour_is_refused() {
+        let (_projects, tasks) = stores();
+        let archived = tasks.create(SHOP, "Archived", "").unwrap();
+        let task = tasks.create(SHOP, "Fix", "").unwrap();
+        tasks.archive(archived.id).unwrap();
+
+        let refused = tasks.move_to(task.id, Stage::Todo, Some(archived.id), None);
+
+        assert!(matches!(refused, Err(TaskError::MisplacedNeighbour(id)) if id == archived.id));
+    }
+
+    #[test]
+    fn a_task_is_not_its_own_neighbour() {
+        let (_projects, tasks) = stores();
+        let task = tasks.create(SHOP, "Fix", "").unwrap();
+
+        let refused = tasks.move_to(task.id, Stage::Todo, Some(task.id), None);
+
+        assert!(matches!(refused, Err(TaskError::MisplacedNeighbour(id)) if id == task.id));
     }
 
     #[test]
@@ -291,7 +474,7 @@ mod tests {
     fn an_unarchived_task_is_back_at_its_stage() {
         let (_projects, tasks) = stores();
         let task = tasks.create(SHOP, "Fix", "").unwrap();
-        tasks.move_to(task.id, Stage::Done, &task.position).unwrap();
+        tasks.move_to(task.id, Stage::Done, None, None).unwrap();
         tasks.archive(task.id).unwrap();
 
         tasks.unarchive(task.id).unwrap();
@@ -301,14 +484,46 @@ mod tests {
     }
 
     #[test]
+    fn an_unarchived_task_goes_to_the_bottom_of_its_column() {
+        let (_projects, tasks) = stores();
+        let first = tasks.create(SHOP, "First", "").unwrap();
+        tasks.create(SHOP, "Second", "").unwrap();
+        tasks.archive(first.id).unwrap();
+
+        tasks.unarchive(first.id).unwrap();
+
+        assert_eq!(titles(tasks.list(SHOP).unwrap()), vec!["Second", "First"]);
+    }
+
+    #[test]
+    fn a_task_fits_between_two_once_one_of_them_is_unarchived() {
+        let (_projects, tasks) = stores();
+        let first = tasks.create(SHOP, "First", "").unwrap();
+        let second = tasks.create(SHOP, "Second", "").unwrap();
+        let third = tasks.create(SHOP, "Third", "").unwrap();
+        tasks.move_to(first.id, Stage::Done, None, None).unwrap();
+        tasks.archive(first.id).unwrap();
+        tasks.move_to(second.id, Stage::Done, None, None).unwrap();
+        tasks.unarchive(first.id).unwrap();
+
+        tasks
+            .move_to(third.id, Stage::Done, Some(second.id), Some(first.id))
+            .unwrap();
+
+        assert_eq!(
+            titles(tasks.list(SHOP).unwrap()),
+            vec!["Second", "Third", "First"]
+        );
+    }
+
+    #[test]
     fn changing_a_task_that_no_longer_exists_is_refused() {
         let (_projects, tasks) = stores();
         let gone = TaskId(42);
-        let place = Position::between(None, None).unwrap();
 
         let refusals = [
             tasks.update(gone, "Fix", ""),
-            tasks.move_to(gone, Stage::Done, &place),
+            tasks.move_to(gone, Stage::Done, None, None),
             tasks.archive(gone),
             tasks.unarchive(gone),
         ];
@@ -375,10 +590,46 @@ mod tests {
     }
 
     #[test]
+    fn a_neighbour_stored_with_an_unreadable_place_is_an_error() {
+        let (_projects, tasks) = stores();
+        let first = tasks.create(SHOP, "First", "").unwrap();
+        let second = tasks.create(SHOP, "Second", "").unwrap();
+        tasks
+            .database
+            .connection()
+            .execute(
+                "UPDATE tasks SET position = 'not hex' WHERE id = ?1",
+                [first.id.0],
+            )
+            .unwrap();
+
+        let refused = tasks.move_to(second.id, Stage::Todo, Some(first.id), None);
+
+        assert!(matches!(refused, Err(TaskError::Storage(_))));
+    }
+
+    #[test]
+    fn a_task_id_too_large_for_the_ui_is_an_error() {
+        let (_projects, tasks) = stores();
+        tasks.create(SHOP, "First", "").unwrap();
+        tasks
+            .database
+            .connection()
+            .execute("UPDATE tasks SET id = 5000000000", [])
+            .unwrap();
+
+        let refused = tasks.create(SHOP, "Second", "");
+
+        assert!(matches!(refused, Err(TaskError::Storage(_))));
+    }
+
+    #[test]
     fn task_errors_explain_themselves() {
         let storage = TaskError::Storage(StorageError::Database(rusqlite::Error::InvalidQuery));
         let project = TaskError::UnknownProject("/code/unknown".into());
         let task = TaskError::UnknownTask(TaskId(42));
+        let order = TaskError::NeighboursOutOfOrder;
+        let neighbour = TaskError::MisplacedNeighbour(TaskId(7));
 
         assert!(
             storage
@@ -387,7 +638,13 @@ mod tests {
         );
         assert_eq!(project.to_string(), "/code/unknown is not a Julka project");
         assert_eq!(task.to_string(), "task 42 no longer exists");
+        assert_eq!(
+            order.to_string(),
+            "the task above must come before the task below"
+        );
         assert!(storage.source().is_some());
         assert!(project.source().is_none() && task.source().is_none());
+        assert_eq!(neighbour.to_string(), "task 7 is not in that column");
+        assert!(order.source().is_none() && neighbour.source().is_none());
     }
 }

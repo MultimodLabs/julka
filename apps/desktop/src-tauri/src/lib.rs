@@ -14,6 +14,7 @@ use std::error::Error;
 
 use julka_core::projects::SqliteProjects;
 use julka_core::storage::Database;
+use julka_core::tasks::SqliteTasks;
 use tauri::{App, Manager};
 
 const DATABASE_FILE: &str = "julka.db";
@@ -41,8 +42,15 @@ pub fn run() {
             app.manage::<commands::AppSupervisor>(supervisor);
             app.manage(adapter::AppClaude::default());
             adapter::install_adapter(app.handle().clone());
-            let projects = open_projects(app).map_err(|error| error.to_string());
-            app.manage(commands::AppProjects::new(projects));
+            let database = open_database(app).map_err(|error| error.to_string());
+            app.manage(commands::AppProjects::new(database.clone().map(
+                |database| -> Box<dyn commands::ProjectStore> {
+                    Box::new(SqliteProjects::new(database))
+                },
+            )));
+            app.manage(commands::AppTasks::new(database.map(
+                |database| -> Box<dyn commands::TaskStore> { Box::new(SqliteTasks::new(database)) },
+            )));
             app.manage::<commands::AppForge>(ProjectForge::new(
                 GitOrigin,
                 GitHubConnector::new(TokenCommand::gh()),
@@ -60,9 +68,8 @@ pub fn run() {
         .run(lifecycle::on_run);
 }
 
-fn open_projects(app: &App) -> Result<Box<dyn commands::ProjectStore>, Box<dyn Error>> {
+fn open_database(app: &App) -> Result<Database, Box<dyn Error>> {
     let data = app.path().app_data_dir()?;
     std::fs::create_dir_all(&data)?;
-    let database = Database::open(&data.join(DATABASE_FILE))?;
-    Ok(Box::new(SqliteProjects::new(database)))
+    Ok(Database::open(&data.join(DATABASE_FILE))?)
 }
