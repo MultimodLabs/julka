@@ -8,13 +8,25 @@ export class FakeTaskStore implements TaskStore {
   private readonly projects: string[];
   private stored: Stored[] = [];
   private lastId = 0;
+  private held: Promise<void> | null = null;
 
   constructor(projects: string[]) {
     this.projects = projects.map(normalized);
   }
 
+  holdList(): () => void {
+    let release: () => void = () => {};
+    this.held = new Promise((resolve) => {
+      release = resolve;
+    });
+    return () => release();
+  }
+
   list(project: string): Promise<Task[]> {
-    return this.settle(() => this.of(project, false));
+    const held = this.held;
+    this.held = null;
+    const answer = this.settle(() => this.of(project, false));
+    return held === null ? answer : answer.then((tasks) => held.then(() => tasks));
   }
 
   listArchived(project: string): Promise<Task[]> {
