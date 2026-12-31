@@ -178,7 +178,7 @@ Each work item lists what to build, how to know it is done, and the tests that m
   - Tauri commands that call the core and map errors, nothing else. `TaskStore` interface in `lib/backend/`, Tauri implementation, and a fake that behaves like the real one (naming, failures, ordering). Regenerate bindings.
   - Tests: the bindings test passes; the fake has its own tests for ordering and failures.
 
-- [ ] **T1.4 `feat(desktop): add the board model`** (needs T1.3)
+- [x] **T1.4 `feat(desktop): add the board model`** (needs T1.3)
   - `lib/board/`: a `Board` model for the current project: columns, create, edit, move, archive, and the sort rule placeholder (creation order for now). No component logic.
   - Tests: Vitest with the fake store, including a failed write that leaves the board unchanged and reports the error.
 
