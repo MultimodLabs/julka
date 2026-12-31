@@ -10,6 +10,7 @@ import type {
   ForgeLists,
   ForgeLocator,
   ProjectStore,
+  TaskStore,
   TicketWorktrees
 } from './backend.js';
 
@@ -43,6 +44,30 @@ export const tauriProjects: ProjectStore = {
   },
   async removeWorktree(project, folder) {
     await asError(commands.removeWorktree(project, folder));
+  }
+};
+
+export const tauriTasks: TaskStore = {
+  list(project) {
+    return asError(commands.listTasks(project));
+  },
+  listArchived(project) {
+    return asError(commands.listArchivedTasks(project));
+  },
+  create(project, title, objective) {
+    return asError(commands.createTask(project, title, objective));
+  },
+  async update(task, title, objective) {
+    await asError(commands.updateTask(task, title, objective));
+  },
+  async move(task, stage, above, below) {
+    await asError(commands.moveTask(task, stage, above, below));
+  },
+  async archive(task) {
+    await asError(commands.archiveTask(task));
+  },
+  async unarchive(task) {
+    await asError(commands.unarchiveTask(task));
   }
 };
 

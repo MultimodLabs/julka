@@ -1,8 +1,17 @@
 use crate::tasks::Position;
 
+#[cfg_attr(
+    feature = "bindings",
+    derive(serde::Serialize, serde::Deserialize, specta::Type)
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct TaskId(pub i64);
+pub struct TaskId(pub u32);
 
+#[cfg_attr(
+    feature = "bindings",
+    derive(serde::Serialize, serde::Deserialize, specta::Type),
+    serde(rename_all = "snake_case")
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     Todo,
@@ -11,12 +20,18 @@ pub enum Stage {
     Done,
 }
 
+#[cfg_attr(
+    feature = "bindings",
+    derive(serde::Serialize, specta::Type),
+    serde(rename_all = "camelCase")
+)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Task {
     pub id: TaskId,
     pub title: String,
     pub objective: String,
     pub stage: Stage,
+    #[cfg_attr(feature = "bindings", serde(skip))]
     pub position: Position,
     pub archived: bool,
 }
@@ -88,11 +103,11 @@ mod tests {
         Position::between(None, None).unwrap()
     }
 
-    fn task(id: i64, position: Position) -> Task {
+    fn task(id: u32, position: Position) -> Task {
         Task::new(TaskId(id), &format!("Task {id}"), "", position)
     }
 
-    fn ids(tasks: Vec<&Task>) -> Vec<i64> {
+    fn ids(tasks: Vec<&Task>) -> Vec<u32> {
         tasks.iter().map(|task| task.id.0).collect()
     }
 

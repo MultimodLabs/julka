@@ -12,6 +12,7 @@ use julka_core::projects::{
     TicketPlan, Worktree, WorktreeManager, WorktreeWork, plan_ticket_worktree,
 };
 use julka_core::providers::AgentProfile;
+use julka_core::tasks::{Stage, Task, TaskId, TaskRepository};
 use tauri::{Manager, State};
 
 use crate::adapter::AppClaude;
@@ -25,6 +26,22 @@ pub trait ProjectStore: ProjectRepository + TicketLinks + Send + Sync {}
 impl<T: ProjectRepository + TicketLinks + Send + Sync> ProjectStore for T {}
 
 type Repository = Box<dyn ProjectStore>;
+
+pub trait TaskStore: TaskRepository + Send + Sync {}
+
+impl<T: TaskRepository + Send + Sync> TaskStore for T {}
+
+pub struct AppTasks(Result<Box<dyn TaskStore>, String>);
+
+impl AppTasks {
+    pub fn new(opened: Result<Box<dyn TaskStore>, String>) -> Self {
+        Self(opened)
+    }
+
+    fn repository(&self) -> Result<&dyn TaskStore, String> {
+        self.0.as_deref().map_err(Clone::clone)
+    }
+}
 
 pub struct AppProjects(Result<Repository, String>);
 
@@ -145,6 +162,88 @@ pub fn remove_project(projects: State<'_, AppProjects>, path: String) -> Result<
     projects
         .repository()?
         .remove(&path)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn list_tasks(tasks: State<'_, AppTasks>, project: String) -> Result<Vec<Task>, String> {
+    tasks
+        .repository()?
+        .list(&project)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn list_archived_tasks(
+    tasks: State<'_, AppTasks>,
+    project: String,
+) -> Result<Vec<Task>, String> {
+    tasks
+        .repository()?
+        .list_archived(&project)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn create_task(
+    tasks: State<'_, AppTasks>,
+    project: String,
+    title: String,
+    objective: String,
+) -> Result<Task, String> {
+    tasks
+        .repository()?
+        .create(&project, &title, &objective)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn update_task(
+    tasks: State<'_, AppTasks>,
+    task: TaskId,
+    title: String,
+    objective: String,
+) -> Result<(), String> {
+    tasks
+        .repository()?
+        .update(task, &title, &objective)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn move_task(
+    tasks: State<'_, AppTasks>,
+    task: TaskId,
+    stage: Stage,
+    above: Option<TaskId>,
+    below: Option<TaskId>,
+) -> Result<(), String> {
+    tasks
+        .repository()?
+        .move_to(task, stage, above, below)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn archive_task(tasks: State<'_, AppTasks>, task: TaskId) -> Result<(), String> {
+    tasks
+        .repository()?
+        .archive(task)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn unarchive_task(tasks: State<'_, AppTasks>, task: TaskId) -> Result<(), String> {
+    tasks
+        .repository()?
+        .unarchive(task)
         .map_err(|error| error.to_string())
 }
 

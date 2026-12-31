@@ -13,6 +13,13 @@ export const commands = {
 	listProjects: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("list_projects", undefined, options),
 	addProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("add_project", { path }, options),
 	removeProject: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_project", { path }, options),
+	listTasks: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<Task[]>("list_tasks", { project }, options),
+	listArchivedTasks: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<Task[]>("list_archived_tasks", { project }, options),
+	createTask: (project: string, title: string, objective: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("create_task", { project, title, objective }, options),
+	updateTask: (task: TaskId, title: string, objective: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("update_task", { task, title, objective }, options),
+	moveTask: (task: TaskId, stage: Stage, above: TaskId | null, below: TaskId | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("move_task", { task, stage, above, below }, options),
+	archiveTask: (task: TaskId, options?: InvokeOptions) => __TAURI_INVOKE<null>("archive_task", { task }, options),
+	unarchiveTask: (task: TaskId, options?: InvokeOptions) => __TAURI_INVOKE<null>("unarchive_task", { task }, options),
 	projectForge: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ForgeAddress | null>("project_forge", { path }, options),
 	forgeTickets: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Ticket[]>("forge_tickets", { path }, options),
 	forgePullRequests: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<PullRequest[]>("forge_pull_requests", { path }, options),
@@ -122,6 +129,18 @@ export type SessionUpdate = {
 };
 
 export type SessionsUpdated = SessionUpdate[];
+
+export type Stage = "todo" | "in_progress" | "in_review" | "done";
+
+export type Task = {
+	id: TaskId,
+	title: string,
+	objective: string,
+	stage: Stage,
+	archived: boolean,
+};
+
+export type TaskId = number;
 
 export type Ticket = {
 	number: number,
