@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import ProjectHome from '#lib/components/forges/ProjectHome.svelte';
+  import BoardView from '#lib/components/board/BoardView.svelte';
   import NewTaskDialog from '#lib/components/forges/NewTaskDialog.svelte';
   import { visit } from '#lib/forges/visit.js';
   import * as Alert from '#lib/components/ui/alert/index.js';
@@ -241,19 +241,29 @@
           />
         {/snippet}
         {#key workspace.currentSession?.id ?? project.path}
-          {#if !workspace.currentSession}
+          {#if workspace.currentSession || workspace.startingInView}
+            {@render projectView()}
+          {:else}
+            <BoardView {project}>
+              {#snippet actions()}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onclick={() =>
+                    attempt(async () => {
+                      await workspace.startClaude();
+                    })}
+                >
+                  Start Claude
+                </Button>
+                {#if forge}
+                  <Button variant="outline" size="sm" onclick={() => (choosingTask = true)}>
+                    From an issue
+                  </Button>
+                {/if}
+              {/snippet}
+            </BoardView>
             {#if forge}
-              <ProjectHome
-                {project}
-                groups={workspace.groupsOf(project.path)}
-                onStartClaude={() =>
-                  attempt(async () => {
-                    await workspace.startClaude();
-                  })}
-                onNewTask={() => (choosingTask = true)}
-                onOpenWorktree={(folder: string) =>
-                  attempt(() => workspace.openWorktree(project.path, folder))}
-              />
               <NewTaskDialog
                 bind:open={choosingTask}
                 project={project.path}
@@ -263,11 +273,7 @@
                 onOpen={openInBrowser}
                 onStart={(ticket: Ticket) => startTicket(project.path, ticket)}
               />
-            {:else}
-              {@render projectView()}
             {/if}
-          {:else}
-            {@render projectView()}
           {/if}
         {/key}
       {:else}

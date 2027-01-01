@@ -9,6 +9,7 @@
     tauriForges,
     tauriLifecycle,
     tauriProjects,
+    tauriTasks,
     tauriTicketWorktrees
   } from '#lib/backend/tauri-backend.js';
   import QuitDialog from '#lib/components/QuitDialog.svelte';
@@ -18,6 +19,7 @@
     provideFolders,
     provideForges,
     provideLists,
+    provideTasks,
     provideTicketLaunch,
     provideWorkspace
   } from '#lib/context.js';
@@ -38,6 +40,7 @@
   const lists = new ProjectLists(tauriForgeLists);
   provideLists(lists);
   provideBrowser(tauriBrowser);
+  provideTasks(tauriTasks);
   provideTicketLaunch(
     new TicketLaunch(
       tauriTicketWorktrees,
