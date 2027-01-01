@@ -65,6 +65,7 @@ impl ForgeClient for GitHub {
 struct Item {
     number: u32,
     title: String,
+    body: Option<String>,
     user: Option<User>,
     created_at: String,
     html_url: String,
@@ -88,6 +89,7 @@ impl Item {
         Ticket {
             number: self.number,
             title: self.title,
+            body: self.body.unwrap_or_default(),
             author: author(self.user),
             opened_at: self.created_at,
             url: self.html_url,
@@ -195,6 +197,30 @@ mod tests {
                 .map(|ticket| ticket.number)
                 .collect::<Vec<_>>()),
             Ok(vec![19400])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_ticket_carries_its_body() {
+        let server = MockServer::start().await;
+        let mut written = item(19400, "Broken cart");
+        written["body"] = json!("Totals are wrong");
+        let mut blank = item(19401, "Slow search");
+        blank["body"] = json!(null);
+        Mock::given(method("GET"))
+            .and(path("/repos/Sylius/Sylius/issues"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([written, blank])))
+            .mount(&server)
+            .await;
+
+        let tickets = github(&server).await.tickets(&sylius()).await;
+
+        assert_eq!(
+            tickets.map(|tickets| tickets
+                .into_iter()
+                .map(|ticket| ticket.body)
+                .collect::<Vec<_>>()),
+            Ok(vec!["Totals are wrong".to_string(), String::new()])
         );
     }
 

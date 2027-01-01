@@ -108,6 +108,7 @@ mod tests {
             tickets: vec![Ticket {
                 number: 1,
                 title: "Broken cart".into(),
+                body: String::new(),
                 author: "a".into(),
                 opened_at: "2026-12-10T08:00:00Z".into(),
                 url: "https://github.com/Sylius/Sylius/issues/1".into(),

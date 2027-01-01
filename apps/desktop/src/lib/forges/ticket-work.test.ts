@@ -6,6 +6,7 @@ import { readableTitle, shownTitle, ticketGroups, unstarted } from './ticket-wor
 const listed = (number: number): Ticket => ({
   number,
   title: `Ticket ${number}`,
+  body: '',
   author: 'loic425',
   openedAt: '2026-12-01T08:00:00Z',
   url: `https://github.com/Sylius/Stack/issues/${number}`

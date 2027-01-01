@@ -1,4 +1,4 @@
-import type { Stage, Task, TaskId } from '#lib/bindings.js';
+import type { Stage, Task, TaskId, Ticket, TicketLink } from '#lib/bindings.js';
 import type { TaskStore } from './backend.js';
 
 type Stored = { project: string; task: Task };
@@ -34,13 +34,18 @@ export class FakeTaskStore implements TaskStore {
   }
 
   create(project: string, title: string, objective: string): Promise<Task> {
+    return this.settle(() => this.add(project, title, objective, null));
+  }
+
+  importTicket(project: string, ticket: Ticket): Promise<Task> {
     return this.settle(() => {
       const path = normalized(project);
-      if (!this.projects.includes(path)) throw new Error(`${path} is not a Julka project`);
-      this.lastId += 1;
-      const task: Task = { id: this.lastId, title, objective, stage: 'todo', archived: false };
-      this.stored.push({ project: path, task });
-      return { ...task };
+      const existing = this.stored.find(
+        (stored) => stored.project === path && stored.task.ticket?.number === ticket.number
+      );
+      if (existing !== undefined) return { ...existing.task };
+      const link = { number: ticket.number, url: ticket.url };
+      return this.add(project, ticket.title, ticket.body, link);
     });
   }
 
@@ -76,6 +81,22 @@ export class FakeTaskStore implements TaskStore {
       unarchived.task.archived = false;
       this.stored = [...this.stored.filter((stored) => stored !== unarchived), unarchived];
     });
+  }
+
+  private add(project: string, title: string, objective: string, ticket: TicketLink | null): Task {
+    const path = normalized(project);
+    if (!this.projects.includes(path)) throw new Error(`${path} is not a Julka project`);
+    this.lastId += 1;
+    const task: Task = {
+      id: this.lastId,
+      title,
+      objective,
+      stage: 'todo',
+      archived: false,
+      ticket
+    };
+    this.stored.push({ project: path, task });
+    return { ...task };
   }
 
   private neighbourIndex(moved: Stored, stage: Stage, neighbour: TaskId | null): number | null {

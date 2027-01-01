@@ -26,6 +26,17 @@ pub enum Stage {
     serde(rename_all = "camelCase")
 )]
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TicketLink {
+    pub number: u32,
+    pub url: String,
+}
+
+#[cfg_attr(
+    feature = "bindings",
+    derive(serde::Serialize, specta::Type),
+    serde(rename_all = "camelCase")
+)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Task {
     pub id: TaskId,
     pub title: String,
@@ -34,6 +45,7 @@ pub struct Task {
     #[cfg_attr(feature = "bindings", serde(skip))]
     pub position: Position,
     pub archived: bool,
+    pub ticket: Option<TicketLink>,
 }
 
 impl Task {
@@ -45,6 +57,7 @@ impl Task {
             stage: Stage::Todo,
             position,
             archived: false,
+            ticket: None,
         }
     }
 

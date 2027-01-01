@@ -46,6 +46,7 @@ describe('visiting a project', () => {
     const ticket = {
       number: 1,
       title: 'Cart',
+      body: '',
       author: 'a',
       openedAt: '2026-12-10T08:00:00Z',
       url: 'https://github.com/Sylius/Sylius/issues/1'

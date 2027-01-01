@@ -202,6 +202,19 @@ pub fn create_task(
 
 #[tauri::command(async)]
 #[specta::specta]
+pub fn import_ticket(
+    tasks: State<'_, AppTasks>,
+    project: String,
+    ticket: Ticket,
+) -> Result<Task, String> {
+    tasks
+        .repository()?
+        .import(&project, &ticket)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+#[specta::specta]
 pub fn update_task(
     tasks: State<'_, AppTasks>,
     task: TaskId,

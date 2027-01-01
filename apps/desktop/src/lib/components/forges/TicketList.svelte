@@ -12,11 +12,13 @@
     listing,
     onOpen,
     onRefresh,
+    onMakeTask,
     onStart
   }: {
     listing: Listing<Ticket>;
     onOpen: (url: string) => void;
     onRefresh: () => void;
+    onMakeTask: (ticket: Ticket) => void;
     onStart: (ticket: Ticket) => void;
   } = $props();
 </script>
@@ -62,6 +64,9 @@
             </Item.Description>
           </Item.Content>
           <Item.Actions>
+            <Button variant="outline" size="sm" onclick={() => onMakeTask(ticket)}>
+              Make a task
+            </Button>
             <Button variant="outline" size="sm" onclick={() => onStart(ticket)}>Start</Button>
           </Item.Actions>
         </Item.Root>

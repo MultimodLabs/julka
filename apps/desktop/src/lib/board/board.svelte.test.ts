@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Stage, Task } from '#lib/bindings.js';
+import type { Stage, Task, Ticket } from '#lib/bindings.js';
 import { FakeTaskStore } from '#lib/backend/fake-task-store.js';
 import { Board } from './board.svelte.js';
 
@@ -11,6 +11,17 @@ async function setup(...titles: string[]) {
   const board = new Board(store, SHOP);
   await board.load();
   return { store, board };
+}
+
+function ticket(number: number, body = ''): Ticket {
+  return {
+    number,
+    title: `Issue ${number}`,
+    body,
+    author: 'GSadee',
+    openedAt: '2026-12-10T08:00:00Z',
+    url: `https://github.com/Sylius/Sylius/issues/${number}`
+  };
 }
 
 function settled(): Promise<void> {
@@ -229,5 +240,68 @@ describe('board', () => {
 
     expect(board.failure).toBe("Julka's data is unavailable");
     expect(column(board, 'todo')).toEqual([]);
+  });
+
+  it('shows an imported ticket at the bottom of to do and points at it', async () => {
+    const { board } = await setup('First');
+
+    expect(await board.importTicket(ticket(12, 'Totals are wrong'))).toBe(true);
+
+    expect(column(board, 'todo')).toEqual(['First', 'Issue 12']);
+    expect(task(board, 'Issue 12').objective).toBe('Totals are wrong');
+    expect(board.spotlight).toBe(task(board, 'Issue 12').id);
+  });
+
+  it('points at the task of a ticket imported before instead of adding one', async () => {
+    const { board } = await setup();
+    await board.importTicket(ticket(12));
+    const first = task(board, 'Issue 12');
+    await board.sendTo(first.id, 'in_review');
+
+    await board.importTicket(ticket(12));
+
+    expect(column(board, 'todo')).toEqual([]);
+    expect(column(board, 'in_review')).toEqual(['Issue 12']);
+    expect(board.spotlight).toBe(first.id);
+  });
+
+  it('opens the archive to point at an archived task of a ticket', async () => {
+    const { board } = await setup();
+    await board.importTicket(ticket(12));
+    const first = task(board, 'Issue 12');
+    await board.archive(first.id);
+
+    await board.importTicket(ticket(12));
+
+    expect(board.showingArchive).toBe(true);
+    expect(board.spotlight).toBe(first.id);
+  });
+
+  it('goes back to the columns to point at a task that is not archived', async () => {
+    const { board } = await setup();
+    board.showingArchive = true;
+
+    await board.importTicket(ticket(12));
+
+    expect(board.showingArchive).toBe(false);
+  });
+
+  it('stops pointing at a task after the next change', async () => {
+    const { board } = await setup('First');
+    await board.importTicket(ticket(12));
+
+    await board.create('Second', '');
+
+    expect(board.spotlight).toBeNull();
+  });
+
+  it('reports a failed import and points at nothing', async () => {
+    const { store, board } = await setup();
+    store.failure = 'disk full';
+
+    expect(await board.importTicket(ticket(12))).toBe(false);
+
+    expect(board.failure).toBe('disk full');
+    expect(board.spotlight).toBeNull();
   });
 });

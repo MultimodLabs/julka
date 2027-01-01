@@ -187,7 +187,7 @@ Each work item lists what to build, how to know it is done, and the tests that m
   - Keep the existing session list reachable for now; it is retired in T2.5.
   - Done when: checked in the real app, a task survives a restart, and an empty project shows an empty state that invites the first task.
 
-- [ ] **T1.6 `feat: create a task from a GitHub issue`** (needs T1.3 and the GitHub issue listing on `main`)
+- [x] **T1.6 `feat: create a task from a GitHub issue`** (needs T1.3 and the GitHub issue listing on `main`)
   - From the project's issue list, "Make a task" copies the issue's title, body (as objective), number and link into a new `To do` task (D12). Copy once: no sync, no write back to the issue.
   - Importing an issue that already has a task opens that task instead of creating a second one.
   - The card shows the issue number as a chip that opens the issue.

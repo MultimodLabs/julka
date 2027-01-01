@@ -28,6 +28,11 @@ pub(crate) const MIGRATION_STEPS: &[M<'static>] = &[
             archived INTEGER NOT NULL DEFAULT 0
         );",
     ),
+    M::up(
+        "ALTER TABLE tasks ADD COLUMN ticket_number INTEGER;
+         ALTER TABLE tasks ADD COLUMN ticket_url TEXT;
+         CREATE UNIQUE INDEX one_task_per_ticket ON tasks (project_id, ticket_number);",
+    ),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_STEPS);
 
