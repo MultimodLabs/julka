@@ -296,6 +296,7 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+    use crate::testing::wait_until;
 
     fn runner() -> SystemProcessRunner {
         SystemProcessRunner::with_stop_grace(Duration::from_millis(400))
@@ -356,14 +357,6 @@ mod tests {
             .status()
             .unwrap()
             .success()
-    }
-
-    async fn wait_until(mut condition: impl FnMut() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !condition() {
-            assert!(Instant::now() < deadline, "condition never became true");
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
     }
 
     async fn read_file(path: &Path) -> String {

@@ -39,12 +39,14 @@ pub fn run() {
             inspection::allow_bridge(app)?;
             builder.mount_events(app);
             let database = open_database(app).map_err(|error| error.to_string());
-            let conversations =
-                commands::AppConversations::new(database.clone().map(SqliteConversations::new));
+            let conversations = Arc::new(commands::AppConversations::new(
+                database.clone().map(SqliteConversations::new),
+            ));
             let (supervisor, updates) = Supervisor::new(
                 WarmLauncher::new(SystemProcessRunner::default()),
-                Arc::new(conversations),
+                conversations.clone(),
             );
+            app.manage(conversations);
             app.manage::<commands::AppSupervisor>(supervisor);
             app.manage(adapter::AppClaude::default());
             adapter::install_adapter(app.handle().clone());

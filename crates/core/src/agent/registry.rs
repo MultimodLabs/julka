@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -70,24 +69,36 @@ impl SessionRegistry {
         &self,
         id: SessionId,
         place: Place,
+        limit: usize,
     ) -> Result<UnboundedReceiver<SessionOrder>, StartError> {
         let mut slots = self.lock();
         if *self.0.closing.borrow() {
             return Err(StartError::ShuttingDown);
         }
-        let (orders, received) = unbounded_channel();
-        match slots.entry(id) {
-            Entry::Occupied(_) => Err(StartError::AlreadyRunning(id)),
-            Entry::Vacant(free) => {
-                free.insert(Slot {
-                    orders,
-                    place,
-                    changes: Vec::new(),
-                    seq: 0,
-                });
-                Ok(received)
-            }
+        if slots.contains_key(&id) {
+            return Err(StartError::AlreadyRunning(id));
         }
+        if let Some(busy) = place.owner.map(|owner| owner.task).filter(|task| {
+            slots
+                .values()
+                .any(|slot| slot.place.owner.map(|owner| owner.task) == Some(*task))
+        }) {
+            return Err(StartError::TaskBusy(busy));
+        }
+        if slots.len() >= limit {
+            return Err(StartError::LimitReached { limit });
+        }
+        let (orders, received) = unbounded_channel();
+        slots.insert(
+            id,
+            Slot {
+                orders,
+                place,
+                changes: Vec::new(),
+                seq: 0,
+            },
+        );
+        Ok(received)
     }
 
     pub(crate) fn release(&self, id: SessionId) {

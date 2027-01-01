@@ -1,13 +1,17 @@
+use std::path::PathBuf;
+
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRef};
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, params};
 
 use crate::forges::Ticket;
 use crate::projects::Project;
 use crate::storage::Database;
-use crate::tasks::{Position, Stage, Task, TaskError, TaskId, TaskRepository, TicketLink};
+use crate::tasks::{
+    Position, ProjectTask, Stage, Task, TaskError, TaskId, TaskRepository, TicketLink,
+};
 
 const SELECT_TASKS: &str = "SELECT tasks.id, title, objective, stage, position, archived,
-     ticket_number, ticket_url FROM tasks";
+     ticket_number, ticket_url";
 
 pub struct SqliteTasks {
     database: Database,
@@ -21,7 +25,7 @@ impl SqliteTasks {
     fn tasks(&self, project: &str, archived: bool) -> Result<Vec<Task>, TaskError> {
         let connection = self.database.connection();
         let mut query = connection.prepare(&format!(
-            "{SELECT_TASKS} JOIN projects ON projects.id = tasks.project_id
+            "{SELECT_TASKS} FROM tasks JOIN projects ON projects.id = tasks.project_id
              WHERE projects.path = ?1 AND archived = ?2
              ORDER BY position, tasks.id"
         ))?;
@@ -73,10 +77,29 @@ impl TaskRepository for SqliteTasks {
             ],
         )?;
         Ok(connection.query_row(
-            &format!("{SELECT_TASKS} WHERE project_id = ?1 AND ticket_number = ?2"),
+            &format!("{SELECT_TASKS} FROM tasks WHERE project_id = ?1 AND ticket_number = ?2"),
             params![project, ticket.number],
             task,
         )?)
+    }
+
+    fn find(&self, task: TaskId) -> Result<ProjectTask, TaskError> {
+        let connection = self.database.connection();
+        let (project, found) = found(
+            connection.query_row(
+                &format!(
+                    "{SELECT_TASKS}, projects.path FROM tasks
+                     JOIN projects ON projects.id = tasks.project_id WHERE tasks.id = ?1"
+                ),
+                [task.0],
+                |row| Ok((row.get::<_, String>(8)?, self::task(row)?)),
+            ),
+            TaskError::UnknownTask(task),
+        )?;
+        Ok(ProjectTask {
+            project: PathBuf::from(project),
+            task: found,
+        })
     }
 
     fn list(&self, project: &str) -> Result<Vec<Task>, TaskError> {
@@ -113,6 +136,17 @@ impl TaskRepository for SqliteTasks {
         let below = column.place_of(&connection, below)?;
         let position = Position::between(above.as_ref(), below.as_ref())
             .ok_or(TaskError::NeighboursOutOfOrder)?;
+        connection.execute(
+            "UPDATE tasks SET stage = ?2, position = ?3 WHERE id = ?1",
+            params![task.0, stage, position],
+        )?;
+        Ok(())
+    }
+
+    fn send_to(&self, task: TaskId, stage: Stage) -> Result<(), TaskError> {
+        let connection = self.database.connection();
+        let (project, _) = home_of(&connection, task)?;
+        let position = below_the_last(&connection, project, stage)?;
         connection.execute(
             "UPDATE tasks SET stage = ?2, position = ?3 WHERE id = ?1",
             params![task.0, stage, position],
@@ -602,6 +636,56 @@ mod tests {
         let refused = tasks.move_to(task.id, Stage::Todo, Some(task.id), None);
 
         assert!(matches!(refused, Err(TaskError::MisplacedNeighbour(id)) if id == task.id));
+    }
+
+    #[test]
+    fn a_found_task_tells_its_project() {
+        let (_projects, tasks) = stores();
+        let created = tasks.create(SHOP, "Fix the cart", "Totals").unwrap();
+
+        let found = tasks.find(created.id).unwrap();
+
+        assert_eq!(
+            found,
+            ProjectTask {
+                project: PathBuf::from(SHOP),
+                task: created
+            }
+        );
+    }
+
+    #[test]
+    fn an_unknown_task_is_not_found() {
+        let (_projects, tasks) = stores();
+
+        let missing = tasks.find(TaskId(9));
+
+        assert!(matches!(missing, Err(TaskError::UnknownTask(TaskId(9)))));
+    }
+
+    #[test]
+    fn a_task_sent_to_a_stage_goes_to_the_bottom_of_it() {
+        let (_projects, tasks) = stores();
+        let first = tasks.create(SHOP, "First", "").unwrap();
+        let second = tasks.create(SHOP, "Second", "").unwrap();
+        tasks
+            .move_to(second.id, Stage::InProgress, None, None)
+            .unwrap();
+
+        tasks.send_to(first.id, Stage::InProgress).unwrap();
+
+        let listed = tasks.list(SHOP).unwrap();
+        assert_eq!(titles(listed.clone()), vec!["Second", "First"]);
+        assert_eq!(listed[1].stage, Stage::InProgress);
+    }
+
+    #[test]
+    fn an_unknown_task_cannot_be_sent_anywhere() {
+        let (_projects, tasks) = stores();
+
+        let refused = tasks.send_to(TaskId(9), Stage::InProgress);
+
+        assert!(matches!(refused, Err(TaskError::UnknownTask(TaskId(9)))));
     }
 
     #[test]

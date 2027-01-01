@@ -133,15 +133,14 @@ mod tests {
     use std::io;
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
 
     use agent_client_protocol::{Channel, Client, DynConnectTo};
     use tokio::sync::Notify;
-    use tokio::time::timeout;
 
     use super::*;
     use crate::acp::AgentLauncher;
     use crate::process::{AgentHandle, CommandSpec};
+    use crate::testing::wait_until;
 
     #[derive(Debug, Default)]
     struct Started {
@@ -240,16 +239,6 @@ mod tests {
 
     fn warm(recording: &Recording) -> WarmLauncher<Recording> {
         WarmLauncher::in_dir(recording.clone(), "/spare")
-    }
-
-    async fn wait_until(mut condition: impl FnMut() -> bool) {
-        timeout(Duration::from_secs(5), async {
-            while !condition() {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .unwrap();
     }
 
     fn has_spare(launcher: &WarmLauncher<Recording>) -> bool {

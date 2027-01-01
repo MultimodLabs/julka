@@ -11,6 +11,7 @@ pub fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
             commands::start_session,
+            commands::start_task,
             commands::running_sessions,
             commands::list_sessions,
             commands::order_session,

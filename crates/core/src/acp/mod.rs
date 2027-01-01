@@ -1,6 +1,6 @@
 mod dialect;
 #[cfg(test)]
-mod fake;
+pub(crate) mod fake;
 mod handshake;
 mod launcher;
 mod listing;

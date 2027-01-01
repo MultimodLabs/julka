@@ -3,7 +3,7 @@ use std::io;
 use std::path::PathBuf;
 
 use crate::agent::DecodeError;
-use crate::agent::{AgentEvent, Owner};
+use crate::agent::{AgentEvent, Owner, TaskId};
 
 #[cfg_attr(
     feature = "bindings",
@@ -118,6 +118,10 @@ impl std::error::Error for UnknownSession {}
 #[derive(Debug)]
 pub enum StartError {
     AlreadyRunning(SessionId),
+    LimitReached {
+        limit: usize,
+    },
+    TaskBusy(TaskId),
     ShuttingDown,
     Launch(io::Error),
     Open {
@@ -131,6 +135,13 @@ impl fmt::Display for StartError {
         match self {
             Self::AlreadyRunning(session) => {
                 write!(formatter, "session {} is already running", session.0)
+            }
+            Self::LimitReached { limit } => write!(
+                formatter,
+                "{limit} agents are already running, the most Julka runs at once"
+            ),
+            Self::TaskBusy(TaskId(task)) => {
+                write!(formatter, "task {task} already has an agent running")
             }
             Self::ShuttingDown => write!(formatter, "Julka is quitting"),
             Self::Launch(error) => write!(formatter, "the agent could not start: {error}"),
@@ -151,7 +162,11 @@ impl std::error::Error for StartError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Launch(error) => Some(error),
-            Self::AlreadyRunning(_) | Self::ShuttingDown | Self::Open { .. } => None,
+            Self::AlreadyRunning(_)
+            | Self::LimitReached { .. }
+            | Self::TaskBusy(_)
+            | Self::ShuttingDown
+            | Self::Open { .. } => None,
         }
     }
 }
@@ -169,6 +184,14 @@ mod tests {
             "session 3 is already running"
         );
         assert_eq!(StartError::ShuttingDown.to_string(), "Julka is quitting");
+        assert_eq!(
+            StartError::LimitReached { limit: 3 }.to_string(),
+            "3 agents are already running, the most Julka runs at once"
+        );
+        assert_eq!(
+            StartError::TaskBusy(TaskId(7)).to_string(),
+            "task 7 already has an agent running"
+        );
         assert_eq!(
             launch.to_string(),
             "the agent could not start: claude not found"

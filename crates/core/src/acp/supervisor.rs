@@ -16,6 +16,7 @@ use crate::agent::{
 use crate::process::CommandSpec;
 
 const DEFAULT_OPEN_TIMEOUT: Duration = Duration::from_secs(180);
+const DEFAULT_LIMIT: usize = 3;
 
 pub struct Supervisor<L: AgentLauncher> {
     launcher: L,
@@ -23,6 +24,7 @@ pub struct Supervisor<L: AgentLauncher> {
     sessions: SessionRegistry,
     updates: UnboundedSender<SessionUpdate>,
     open_timeout: Duration,
+    limit: usize,
 }
 
 impl<L: AgentLauncher> Supervisor<L> {
@@ -37,12 +39,18 @@ impl<L: AgentLauncher> Supervisor<L> {
             sessions: SessionRegistry::default(),
             updates,
             open_timeout: DEFAULT_OPEN_TIMEOUT,
+            limit: DEFAULT_LIMIT,
         };
         (supervisor, published)
     }
 
     pub fn with_open_timeout(mut self, open_timeout: Duration) -> Self {
         self.open_timeout = open_timeout;
+        self
+    }
+
+    pub fn with_limit(mut self, limit: usize) -> Self {
+        self.limit = limit;
         self
     }
 
@@ -58,7 +66,7 @@ impl<L: AgentLauncher> Supervisor<L> {
             resumed: setup.resume.clone(),
             owner: setup.owner,
         };
-        let orders = self.sessions.reserve(id, place)?;
+        let orders = self.sessions.reserve(id, place, self.limit)?;
         let (transport, handle) = match self.launcher.launch(command).await {
             Ok(launched) => launched,
             Err(error) => {
@@ -138,6 +146,7 @@ mod tests {
         AgentEvent, AgentState, ConversationKind, ConversationLog, FailureReason, Owner,
         PromptOutcome, RecordError, RunningSession, SessionChange, TaskId,
     };
+    use crate::testing::wait_until;
 
     const WAIT: Duration = Duration::from_secs(2);
 
@@ -290,16 +299,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    async fn wait_until(mut condition: impl FnMut() -> bool) {
-        timeout(WAIT, async {
-            while !condition() {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .unwrap();
     }
 
     #[tokio::test]
@@ -724,6 +723,92 @@ mod tests {
             .await;
 
         assert_eq!(published(&mut bench), []);
+    }
+
+    async fn start_agents(bench: &Bench, count: u32) {
+        for id in 1..=count {
+            bench.launcher.prepare(FakeAgent::default());
+            bench
+                .supervisor
+                .start(SessionId(id), &command(), setup())
+                .await
+                .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_machine_runs_three_agents_at_most() {
+        let bench = Bench::new();
+        start_agents(&bench, 3).await;
+        let log = bench.launcher.prepare(FakeAgent::default());
+
+        let refused = bench
+            .supervisor
+            .start(SessionId(4), &command(), setup())
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(StartError::LimitReached { limit: 3 })
+        ));
+        assert_eq!(log.lock().unwrap().launched, None);
+        assert_eq!(bench.supervisor.running().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn the_limit_of_agents_can_be_lowered() {
+        let mut bench = Bench::new();
+        bench.supervisor = bench.supervisor.with_limit(1);
+        start_agents(&bench, 1).await;
+
+        let refused = bench
+            .supervisor
+            .start(SessionId(2), &command(), setup())
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(StartError::LimitReached { limit: 1 })
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_task_runs_one_agent_at_a_time() {
+        let bench = Bench::new();
+        bench.launcher.prepare(FakeAgent::default());
+        bench
+            .supervisor
+            .start(SESSION, &command(), for_the_cart())
+            .await
+            .unwrap();
+        let log = bench.launcher.prepare(FakeAgent::default());
+
+        let refused = bench
+            .supervisor
+            .start(SessionId(2), &command(), for_the_cart())
+            .await;
+
+        assert!(matches!(refused, Err(StartError::TaskBusy(TaskId(7)))));
+        assert_eq!(log.lock().unwrap().launched, None);
+    }
+
+    #[tokio::test]
+    async fn a_busy_task_is_told_before_a_full_machine() {
+        let mut bench = Bench::new();
+        bench.supervisor = bench.supervisor.with_limit(1);
+        bench.launcher.prepare(FakeAgent::default());
+        bench
+            .supervisor
+            .start(SESSION, &command(), for_the_cart())
+            .await
+            .unwrap();
+
+        let refused = bench
+            .supervisor
+            .start(SessionId(2), &command(), for_the_cart())
+            .await;
+
+        assert!(matches!(refused, Err(StartError::TaskBusy(TaskId(7)))));
     }
 
     #[tokio::test]

@@ -7,6 +7,7 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	startSession: (session: SessionId, project: string, workingDir: string, resume: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_session", { session, project, workingDir, resume }, options),
+	startTask: (session: SessionId, task: TaskId, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_task", { session, task }, options),
 	runningSessions: (options?: InvokeOptions) => __TAURI_INVOKE<RunningSession[]>("running_sessions", undefined, options),
 	listSessions: (workingDir: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectHistory>("list_sessions", { workingDir }, options),
 	orderSession: (session: SessionId, order: SessionOrder, options?: InvokeOptions) => __TAURI_INVOKE<null>("order_session", { session, order }, options),
