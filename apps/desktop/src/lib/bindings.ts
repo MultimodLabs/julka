@@ -41,6 +41,8 @@ export type AgentEvent = { type: "session_started"; sessionId: string; model: st
 
 export type AgentState = "working" | "waiting_for_user" | "idle";
 
+export type ConversationKind = "build";
+
 export type DecodeError = { type: "invalid_json"; reason: string; lineStart: string };
 
 export type FailureReason = { type: "max_turns" } | { type: "execution" } | { type: "api" } | { type: "other"; detail: string };
@@ -60,6 +62,11 @@ export type ForgeKind = "github" | "gitlab";
 export type ModelChoice = {
 	id: string,
 	name: string,
+};
+
+export type Owner = {
+	task: TaskId,
+	kind: ConversationKind,
 };
 
 export type PastSession = {
@@ -113,6 +120,7 @@ export type RunningSession = {
 	project: string,
 	workingDir: string,
 	resumed: string | null,
+	owner: Owner | null,
 	changes: SessionChange[],
 	seq: number,
 };

@@ -160,6 +160,7 @@ describe('session registry', () => {
         project: '/repo',
         workingDir: '/repo/worktrees/56064',
         resumed: 's-old',
+        owner: null,
         changes: [
           {
             type: 'agent',
@@ -183,7 +184,15 @@ describe('session registry', () => {
   it('ignores the updates of a session it already took back', async () => {
     const { backend, registry } = setup();
     backend.running = [
-      { id: 4, project: '/repo', workingDir: '/repo', resumed: null, changes: [], seq: 2 }
+      {
+        id: 4,
+        project: '/repo',
+        workingDir: '/repo',
+        resumed: null,
+        owner: null,
+        changes: [],
+        seq: 2
+      }
     ];
     await registry.connect();
     const [session] = await registry.adoptRunning();
@@ -203,7 +212,15 @@ describe('session registry', () => {
   it('applies the updates that arrived while it was taking a session back', async () => {
     const { backend, registry } = setup();
     backend.running = [
-      { id: 4, project: '/repo', workingDir: '/repo', resumed: null, changes: [], seq: 2 }
+      {
+        id: 4,
+        project: '/repo',
+        workingDir: '/repo',
+        resumed: null,
+        owner: null,
+        changes: [],
+        seq: 2
+      }
     ];
     await registry.connect();
     const said = (text: string, seq: number) =>
@@ -223,7 +240,15 @@ describe('session registry', () => {
   it('never goes back on the updates it has seen', async () => {
     const { backend, registry } = setup();
     backend.running = [
-      { id: 4, project: '/repo', workingDir: '/repo', resumed: null, changes: [], seq: 2 }
+      {
+        id: 4,
+        project: '/repo',
+        workingDir: '/repo',
+        resumed: null,
+        owner: null,
+        changes: [],
+        seq: 2
+      }
     ];
     await registry.connect();
     const [session] = await registry.adoptRunning();
@@ -243,8 +268,24 @@ describe('session registry', () => {
   it('takes back the running sessions it is asked to keep and stops the others', async () => {
     const { backend, registry } = setup();
     backend.running = [
-      { id: 4, project: '/kept', workingDir: '/kept', resumed: null, changes: [], seq: 0 },
-      { id: 5, project: '/gone', workingDir: '/gone', resumed: null, changes: [], seq: 0 }
+      {
+        id: 4,
+        project: '/kept',
+        workingDir: '/kept',
+        resumed: null,
+        owner: null,
+        changes: [],
+        seq: 0
+      },
+      {
+        id: 5,
+        project: '/gone',
+        workingDir: '/gone',
+        resumed: null,
+        owner: null,
+        changes: [],
+        seq: 0
+      }
     ];
 
     await registry.adoptRunning((known) => known.project === '/kept');

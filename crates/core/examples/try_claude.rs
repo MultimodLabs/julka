@@ -1,6 +1,7 @@
 use std::env;
 use std::ops::ControlFlow;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use julka_core::acp::Supervisor;
 use julka_core::agent::{
@@ -9,6 +10,8 @@ use julka_core::agent::{
 use julka_core::process::SystemProcessRunner;
 use julka_core::providers::AgentProfile;
 use julka_core::providers::claude::ClaudeAcp;
+use julka_core::storage::Database;
+use julka_core::tasks::SqliteConversations;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 const SESSION: SessionId = SessionId(1);
@@ -21,7 +24,14 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let launch = AgentLaunch::in_dir(project);
-    let (supervisor, mut updates) = Supervisor::new(SystemProcessRunner::default());
+    let Ok(database) = Database::in_memory() else {
+        eprintln!("no database in memory");
+        return ExitCode::FAILURE;
+    };
+    let (supervisor, mut updates) = Supervisor::new(
+        SystemProcessRunner::default(),
+        Arc::new(SqliteConversations::new(database)),
+    );
     let command = ClaudeAcp::default().command(&launch);
     if let Err(error) = supervisor
         .start(

@@ -2,8 +2,8 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
-use crate::agent::AgentEvent;
 use crate::agent::DecodeError;
+use crate::agent::{AgentEvent, Owner};
 
 #[cfg_attr(
     feature = "bindings",
@@ -53,6 +53,7 @@ pub struct RunningSession {
     pub project: PathBuf,
     pub working_dir: PathBuf,
     pub resumed: Option<String>,
+    pub owner: Option<Owner>,
     pub changes: Vec<SessionChange>,
     pub seq: u32,
 }

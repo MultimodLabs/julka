@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use crate::agent::Owner;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentLaunch {
     pub project: PathBuf,
@@ -7,6 +9,7 @@ pub struct AgentLaunch {
     pub account_home: Option<PathBuf>,
     pub model: Option<String>,
     pub resume_session: Option<String>,
+    pub owner: Option<Owner>,
 }
 
 impl AgentLaunch {
@@ -18,6 +21,7 @@ impl AgentLaunch {
             account_home: None,
             model: None,
             resume_session: None,
+            owner: None,
         }
     }
 }
@@ -38,6 +42,7 @@ mod tests {
                 account_home: None,
                 model: None,
                 resume_session: None,
+                owner: None,
             }
         );
     }

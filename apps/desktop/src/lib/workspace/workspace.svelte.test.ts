@@ -37,6 +37,7 @@ describe('workspace', () => {
         project: '/code/julka',
         workingDir: '/code/julka',
         resumed: null,
+        owner: null,
         changes: [],
         seq: 0
       }
@@ -57,6 +58,7 @@ describe('workspace', () => {
         project: '/code/julka',
         workingDir: '/code/julka',
         resumed: null,
+        owner: null,
         changes: [],
         seq: 0
       }

@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -9,7 +10,8 @@ use crate::acp::session::SessionActor;
 use crate::acp::{AgentLauncher, ListError, SessionSetup};
 use crate::agent::registry::{Place, SessionRegistry};
 use crate::agent::{
-    PastSession, RunningSession, SessionId, SessionOrder, SessionUpdate, StartError, UnknownSession,
+    ConversationLog, PastSession, RunningSession, SessionId, SessionOrder, SessionUpdate,
+    StartError, UnknownSession,
 };
 use crate::process::CommandSpec;
 
@@ -17,16 +19,21 @@ const DEFAULT_OPEN_TIMEOUT: Duration = Duration::from_secs(180);
 
 pub struct Supervisor<L: AgentLauncher> {
     launcher: L,
+    conversations: Arc<dyn ConversationLog>,
     sessions: SessionRegistry,
     updates: UnboundedSender<SessionUpdate>,
     open_timeout: Duration,
 }
 
 impl<L: AgentLauncher> Supervisor<L> {
-    pub fn new(launcher: L) -> (Self, UnboundedReceiver<SessionUpdate>) {
+    pub fn new(
+        launcher: L,
+        conversations: Arc<dyn ConversationLog>,
+    ) -> (Self, UnboundedReceiver<SessionUpdate>) {
         let (updates, published) = unbounded_channel();
         let supervisor = Self {
             launcher,
+            conversations,
             sessions: SessionRegistry::default(),
             updates,
             open_timeout: DEFAULT_OPEN_TIMEOUT,
@@ -49,6 +56,7 @@ impl<L: AgentLauncher> Supervisor<L> {
             project: setup.project.clone(),
             working_dir: setup.cwd.clone(),
             resumed: setup.resume.clone(),
+            owner: setup.owner,
         };
         let orders = self.sessions.reserve(id, place)?;
         let (transport, handle) = match self.launcher.launch(command).await {
@@ -62,6 +70,7 @@ impl<L: AgentLauncher> Supervisor<L> {
         let actor = SessionActor {
             id,
             handle,
+            conversations: self.conversations.clone(),
             sessions: self.sessions.clone(),
             updates: self.updates.clone(),
             open_timeout: self.open_timeout,
@@ -126,15 +135,62 @@ mod tests {
     use crate::acp::{PlainDialect, WarmLauncher};
     use crate::agent::UserPrompt;
     use crate::agent::{
-        AgentEvent, AgentState, FailureReason, PromptOutcome, RunningSession, SessionChange,
+        AgentEvent, AgentState, ConversationKind, ConversationLog, FailureReason, Owner,
+        PromptOutcome, RecordError, RunningSession, SessionChange, TaskId,
     };
 
     const WAIT: Duration = Duration::from_secs(2);
 
     struct Bench {
         launcher: Arc<FakeLauncher>,
+        journal: Arc<Journal>,
         supervisor: Supervisor<Arc<FakeLauncher>>,
         updates: UnboundedReceiver<SessionUpdate>,
+    }
+
+    type Recorded = (Owner, String, PathBuf);
+
+    #[derive(Default)]
+    struct Journal {
+        recorded: Mutex<Vec<Recorded>>,
+        failure: Mutex<Option<String>>,
+    }
+
+    impl Journal {
+        fn recorded(&self) -> Vec<Recorded> {
+            self.recorded.lock().unwrap().clone()
+        }
+    }
+
+    impl ConversationLog for Journal {
+        fn record(
+            &self,
+            owner: Owner,
+            agent_conversation_id: &str,
+            working_dir: &std::path::Path,
+        ) -> Result<(), RecordError> {
+            if let Some(failure) = self.failure.lock().unwrap().clone() {
+                return Err(failure.into());
+            }
+            self.recorded.lock().unwrap().push((
+                owner,
+                agent_conversation_id.to_string(),
+                working_dir.to_path_buf(),
+            ));
+            Ok(())
+        }
+    }
+
+    const FIX_THE_CART: Owner = Owner {
+        task: TaskId(7),
+        kind: ConversationKind::Build,
+    };
+
+    fn for_the_cart() -> SessionSetup {
+        SessionSetup {
+            owner: Some(FIX_THE_CART),
+            ..setup()
+        }
     }
 
     fn command() -> CommandSpec {
@@ -155,6 +211,7 @@ mod tests {
             model: None,
             meta: None,
             dialect: Arc::new(PlainDialect),
+            owner: None,
         }
     }
 
@@ -191,10 +248,12 @@ mod tests {
 
         fn with_open_timeout(open_timeout: Duration) -> Self {
             let launcher = Arc::new(FakeLauncher::default());
-            let (supervisor, updates) = Supervisor::new(launcher.clone());
+            let journal = Arc::new(Journal::default());
+            let (supervisor, updates) = Supervisor::new(launcher.clone(), journal.clone());
             let supervisor = supervisor.with_open_timeout(open_timeout);
             Self {
                 launcher,
+                journal,
                 supervisor,
                 updates,
             }
@@ -511,8 +570,10 @@ mod tests {
     async fn a_session_started_after_warming_up_uses_the_agent_started_ahead() {
         let launcher = Arc::new(FakeLauncher::default());
         let log = launcher.prepare(FakeAgent::default());
-        let (supervisor, _updates) =
-            Supervisor::new(WarmLauncher::in_dir(launcher.clone(), "/spare"));
+        let (supervisor, _updates) = Supervisor::new(
+            WarmLauncher::in_dir(launcher.clone(), "/spare"),
+            Arc::new(Journal::default()),
+        );
 
         supervisor.warm_up(&command());
         wait_until(|| log.lock().unwrap().launched.is_some()).await;
@@ -535,8 +596,10 @@ mod tests {
     async fn shutting_down_stops_the_agent_started_ahead() {
         let launcher = Arc::new(FakeLauncher::default());
         let log = launcher.prepare(FakeAgent::default());
-        let (supervisor, _updates) =
-            Supervisor::new(WarmLauncher::in_dir(launcher.clone(), "/spare"));
+        let (supervisor, _updates) = Supervisor::new(
+            WarmLauncher::in_dir(launcher.clone(), "/spare"),
+            Arc::new(Journal::default()),
+        );
         supervisor.warm_up(&command());
         wait_until(|| log.lock().unwrap().launched.is_some()).await;
 
@@ -625,10 +688,96 @@ mod tests {
                 project: "/repo".into(),
                 working_dir: "/repo".into(),
                 resumed: None,
+                owner: None,
                 changes: vec![agent_says(agent.started_event()), state(AgentState::Idle)],
                 seq: 2,
             }]
         );
+    }
+
+    #[tokio::test]
+    async fn starting_for_a_task_records_its_conversation() {
+        let bench = Bench::new();
+        bench.launcher.prepare(FakeAgent::default());
+
+        bench
+            .supervisor
+            .start(SESSION, &command(), for_the_cart())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            bench.journal.recorded(),
+            [(FIX_THE_CART, "s1".to_string(), PathBuf::from("/repo"))]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_conversation_that_cannot_be_recorded_is_never_announced() {
+        let mut bench = Bench::new();
+        bench.launcher.prepare(FakeAgent::default());
+        *bench.journal.failure.lock().unwrap() = Some("disk full".into());
+
+        let _refused = bench
+            .supervisor
+            .start(SESSION, &command(), for_the_cart())
+            .await;
+
+        assert_eq!(published(&mut bench), []);
+    }
+
+    #[tokio::test]
+    async fn a_session_started_for_no_task_records_nothing() {
+        let bench = Bench::new();
+        bench.launcher.prepare(FakeAgent::default());
+
+        bench
+            .supervisor
+            .start(SESSION, &command(), setup())
+            .await
+            .unwrap();
+
+        assert_eq!(bench.journal.recorded(), []);
+    }
+
+    #[tokio::test]
+    async fn a_running_session_tells_which_task_it_works_for() {
+        let bench = Bench::new();
+        bench.launcher.prepare(FakeAgent::default());
+
+        bench
+            .supervisor
+            .start(SESSION, &command(), for_the_cart())
+            .await
+            .unwrap();
+
+        let owners: Vec<Option<Owner>> = bench
+            .supervisor
+            .running()
+            .into_iter()
+            .map(|session| session.owner)
+            .collect();
+        assert_eq!(owners, [Some(FIX_THE_CART)]);
+    }
+
+    #[tokio::test]
+    async fn a_conversation_that_cannot_be_recorded_stops_the_session() {
+        let bench = Bench::new();
+        let log = bench.launcher.prepare(FakeAgent::default());
+        *bench.journal.failure.lock().unwrap() = Some("disk full".into());
+
+        let started = bench
+            .supervisor
+            .start(SESSION, &command(), for_the_cart())
+            .await;
+
+        assert!(matches!(
+            started,
+            Err(StartError::Open { reason, .. })
+                if reason == "the conversation could not be saved: disk full"
+        ));
+        assert!(log.lock().unwrap().stopped);
+        assert!(bench.supervisor.running().is_empty());
     }
 
     #[tokio::test]

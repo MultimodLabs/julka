@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::acp::Dialect;
-use crate::agent::ModelChoice;
+use crate::agent::{ModelChoice, Owner};
 
 #[derive(Debug, Clone)]
 pub struct SessionSetup {
@@ -26,6 +26,7 @@ pub struct SessionSetup {
     pub model: Option<String>,
     pub meta: Option<Meta>,
     pub dialect: Arc<dyn Dialect>,
+    pub owner: Option<Owner>,
 }
 
 #[derive(Debug)]
@@ -492,6 +493,7 @@ mod tests {
             model: None,
             meta: None,
             dialect: Arc::new(PlainDialect),
+            owner: None,
         }
     }
 

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use agent_client_protocol::v1::schema::{
@@ -23,7 +24,8 @@ use crate::acp::{
 use crate::agent::DecodeError;
 use crate::agent::registry::SessionRegistry;
 use crate::agent::{
-    AgentEvent, AgentState, SessionChange, SessionId, SessionOrder, SessionUpdate, StartError,
+    AgentEvent, AgentState, ConversationLog, SessionChange, SessionId, SessionOrder, SessionUpdate,
+    StartError,
 };
 use crate::process::AgentHandle;
 
@@ -34,6 +36,7 @@ pub(crate) type Opened = oneshot::Sender<Result<(), StartError>>;
 pub(crate) struct SessionActor<H: AgentHandle> {
     pub(crate) id: SessionId,
     pub(crate) handle: H,
+    pub(crate) conversations: Arc<dyn ConversationLog>,
     pub(crate) sessions: SessionRegistry,
     pub(crate) updates: UnboundedSender<SessionUpdate>,
     pub(crate) open_timeout: Duration,
@@ -65,6 +68,7 @@ impl<H: AgentHandle> SessionActor<H> {
         };
         let open_timeout = self.open_timeout;
         let sessions = self.sessions.clone();
+        let conversations = self.conversations.clone();
         let mut opened = Some(opened);
         let tap = HistoryTap::default();
         let catching = tap.clone();
@@ -104,8 +108,12 @@ impl<H: AgentHandle> SessionActor<H> {
                         return Ok(Ending::NotOpened("Julka is quitting".into()));
                     }
                 };
+                let session_id = session.session.session_id().to_string();
+                if let Err(reason) = record(conversations.as_ref(), &setup, &session_id) {
+                    return Ok(Ending::NotOpened(reason));
+                }
                 publisher.agent(AgentEvent::SessionStarted {
-                    session_id: session.session.session_id().to_string(),
+                    session_id,
                     model: session.model.unwrap_or_default(),
                     models: session.models,
                 });
@@ -166,6 +174,18 @@ impl<H: AgentHandle> SessionActor<H> {
         refuse_orders(&mut orders, &publisher, "the session has ended");
         self.sessions.release(self.id);
     }
+}
+
+fn record(
+    conversations: &dyn ConversationLog,
+    setup: &SessionSetup,
+    session_id: &str,
+) -> Result<(), String> {
+    setup.owner.map_or(Ok(()), |owner| {
+        conversations
+            .record(owner, session_id, &setup.cwd)
+            .map_err(|error| format!("the conversation could not be saved: {error}"))
+    })
 }
 
 fn skip_replay(session: &mut ActiveSession<'static, Agent>) {

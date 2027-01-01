@@ -1,11 +1,5 @@
+use crate::agent::TaskId;
 use crate::tasks::Position;
-
-#[cfg_attr(
-    feature = "bindings",
-    derive(serde::Serialize, serde::Deserialize, specta::Type)
-)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct TaskId(pub u32);
 
 #[cfg_attr(
     feature = "bindings",

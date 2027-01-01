@@ -1,9 +1,14 @@
+mod conversation;
 mod position;
 mod repository;
 mod sqlite;
+mod sqlite_conversations;
 mod task;
 
+pub use crate::agent::TaskId;
+pub use conversation::{Conversation, ConversationRepository};
 pub use position::Position;
 pub use repository::{TaskError, TaskRepository};
 pub use sqlite::SqliteTasks;
-pub use task::{Stage, Task, TaskId, TicketLink, archived, column};
+pub use sqlite_conversations::SqliteConversations;
+pub use task::{Stage, Task, TicketLink, archived, column};
