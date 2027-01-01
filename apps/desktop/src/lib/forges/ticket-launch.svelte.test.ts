@@ -5,6 +5,7 @@ import { TicketLaunch } from './ticket-launch.svelte.js';
 const ticket = {
   number: 58846,
   title: 'Validate credit memo amount',
+  body: '',
   author: 'eberhault',
   openedAt: '2026-12-03T16:15:58Z',
   url: 'https://github.com/Sylius/Sylius/issues/58846'

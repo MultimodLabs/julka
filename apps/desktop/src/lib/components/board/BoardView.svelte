@@ -7,17 +7,21 @@
   import NewTaskForm from './NewTaskForm.svelte';
   import TaskCard from './TaskCard.svelte';
   import EditTaskDialog from './EditTaskDialog.svelte';
-  import { Board } from '#lib/board/board.svelte.js';
+  import TicketChip from './TicketChip.svelte';
+  import type { Board } from '#lib/board/board.svelte.js';
   import { STAGES } from '#lib/board/stages.js';
-  import { useTasks } from '#lib/context.js';
+  import { reveal } from '#lib/board/reveal.js';
   import type { Project, Task } from '#lib/bindings.js';
 
-  let { project, actions }: { project: Project; actions?: Snippet } = $props();
+  let {
+    project,
+    board,
+    onOpen,
+    actions
+  }: { project: Project; board: Board; onOpen: (url: string) => void; actions?: Snippet } =
+    $props();
 
-  const tasks = useTasks();
-  const board = $derived(new Board(tasks, project.path));
   let editing = $state<Task | null>(null);
-  let showingArchive = $state(false);
 
   $effect(() => {
     void board.load();
@@ -29,9 +33,9 @@
     <h2 class="text-sm font-medium">{project.name}</h2>
     <div class="flex gap-2">
       <Button
-        variant={showingArchive ? 'secondary' : 'ghost'}
+        variant={board.showingArchive ? 'secondary' : 'ghost'}
         size="sm"
-        onclick={() => (showingArchive = !showingArchive)}
+        onclick={() => (board.showingArchive = !board.showingArchive)}
       >
         Archive ({board.archived.length})
       </Button>
@@ -43,7 +47,7 @@
       <Alert.Description>{board.failure}</Alert.Description>
     </Alert.Root>
   {/if}
-  {#if showingArchive}
+  {#if board.showingArchive}
     {#if board.archived.length === 0}
       <Empty.Root>
         <Empty.Header>
@@ -53,11 +57,18 @@
     {:else}
       <div class="flex min-h-0 flex-col gap-2 overflow-y-auto p-px">
         {#each board.archived as task (task.id)}
-          <Card.Root size="sm" class="py-3">
+          <Card.Root
+            size="sm"
+            class={['py-3', board.spotlight === task.id && 'ring-2 ring-primary']}
+            {@attach reveal(board.spotlight === task.id)}
+          >
             <Card.Header class="px-3">
               <Card.Title class="text-sm">{task.title}</Card.Title>
-              <Card.Description class="text-xs">
+              <Card.Description class="flex items-center gap-2 text-xs">
                 {STAGES.find(({ stage }) => stage === task.stage)?.label}
+                {#if task.ticket}
+                  <TicketChip ticket={task.ticket} {onOpen} />
+                {/if}
               </Card.Description>
               <Card.Action>
                 <Button variant="outline" size="sm" onclick={() => board.unarchive(task.id)}>
@@ -88,7 +99,7 @@
             </h3>
             <div class="flex min-h-0 flex-col gap-2 overflow-y-auto p-px">
               {#each board.columns[stage] as task (task.id)}
-                <TaskCard {task} {board} onEdit={() => (editing = task)} />
+                <TaskCard {task} {board} {onOpen} onEdit={() => (editing = task)} />
               {/each}
             </div>
           </section>

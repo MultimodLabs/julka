@@ -1,14 +1,13 @@
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRef};
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, params};
 
+use crate::forges::Ticket;
 use crate::projects::Project;
 use crate::storage::Database;
-use crate::tasks::{Position, Stage, Task, TaskError, TaskId, TaskRepository};
+use crate::tasks::{Position, Stage, Task, TaskError, TaskId, TaskRepository, TicketLink};
 
-const TASKS_OF_PROJECT: &str = "SELECT tasks.id, title, objective, stage, position, archived
-     FROM tasks JOIN projects ON projects.id = tasks.project_id
-     WHERE projects.path = ?1 AND archived = ?2
-     ORDER BY position, tasks.id";
+const SELECT_TASKS: &str = "SELECT tasks.id, title, objective, stage, position, archived,
+     ticket_number, ticket_url FROM tasks";
 
 pub struct SqliteTasks {
     database: Database,
@@ -21,7 +20,11 @@ impl SqliteTasks {
 
     fn tasks(&self, project: &str, archived: bool) -> Result<Vec<Task>, TaskError> {
         let connection = self.database.connection();
-        let mut query = connection.prepare(TASKS_OF_PROJECT)?;
+        let mut query = connection.prepare(&format!(
+            "{SELECT_TASKS} JOIN projects ON projects.id = tasks.project_id
+             WHERE projects.path = ?1 AND archived = ?2
+             ORDER BY position, tasks.id"
+        ))?;
         let tasks = query.query_map(params![Project::at(project).path, archived], task)?;
         Ok(tasks.collect::<Result<_, _>>()?)
     }
@@ -47,6 +50,33 @@ impl TaskRepository for SqliteTasks {
             |row| row.get(0),
         )?;
         Ok(Task::new(TaskId(id), title, objective, position))
+    }
+
+    fn import(&self, project: &str, ticket: &Ticket) -> Result<Task, TaskError> {
+        let path = Project::at(project).path;
+        let connection = self.database.connection();
+        let project = project_at(&connection, &path)?;
+        let position = below_the_last(&connection, project, Stage::Todo)?;
+        connection.execute(
+            "INSERT INTO tasks
+             (project_id, title, objective, stage, position, ticket_number, ticket_url)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (project_id, ticket_number) DO NOTHING",
+            params![
+                project,
+                ticket.title,
+                ticket.body,
+                Stage::Todo,
+                position,
+                ticket.number,
+                ticket.url
+            ],
+        )?;
+        Ok(connection.query_row(
+            &format!("{SELECT_TASKS} WHERE project_id = ?1 AND ticket_number = ?2"),
+            params![project, ticket.number],
+            task,
+        )?)
     }
 
     fn list(&self, project: &str) -> Result<Vec<Task>, TaskError> {
@@ -189,6 +219,10 @@ fn task(row: &Row) -> rusqlite::Result<Task> {
         stage: row.get(3)?,
         position: row.get(4)?,
         archived: row.get(5)?,
+        ticket: match (row.get(6)?, row.get(7)?) {
+            (Some(number), Some(url)) => Some(TicketLink { number, url }),
+            _ => None,
+        },
     })
 }
 
@@ -233,6 +267,7 @@ mod tests {
     use std::error::Error;
 
     use super::*;
+    use crate::forges::Ticket;
     use crate::projects::{ProjectRepository, SqliteProjects};
     use crate::storage::StorageError;
     use crate::testing::temp_file;
@@ -244,6 +279,17 @@ mod tests {
         let projects = SqliteProjects::new(database.clone());
         projects.add(SHOP).unwrap();
         (projects, SqliteTasks::new(database))
+    }
+
+    fn ticket(number: u32, body: &str) -> Ticket {
+        Ticket {
+            number,
+            title: format!("Issue {number}"),
+            body: body.to_string(),
+            author: "GSadee".into(),
+            opened_at: "2026-12-10T08:00:00Z".into(),
+            url: format!("https://github.com/Sylius/Sylius/issues/{number}"),
+        }
     }
 
     fn titles(tasks: Vec<Task>) -> Vec<String> {
@@ -281,6 +327,105 @@ mod tests {
         let created = tasks.create(SHOP, "Second", "").unwrap();
 
         assert!(archived.position < created.position);
+    }
+
+    #[test]
+    fn a_created_task_comes_from_no_ticket() {
+        let (_projects, tasks) = stores();
+
+        let created = tasks.create(SHOP, "Fix the cart", "").unwrap();
+
+        assert_eq!(created.ticket, None);
+    }
+
+    #[test]
+    fn an_imported_ticket_becomes_a_task_to_do() {
+        let (_projects, tasks) = stores();
+
+        let imported = tasks.import(SHOP, &ticket(12, "Totals are wrong")).unwrap();
+
+        assert_eq!(imported.title, "Issue 12");
+        assert_eq!(imported.objective, "Totals are wrong");
+        assert_eq!(imported.stage, Stage::Todo);
+        assert_eq!(
+            imported.ticket,
+            Some(TicketLink {
+                number: 12,
+                url: "https://github.com/Sylius/Sylius/issues/12".into(),
+            })
+        );
+        assert_eq!(tasks.list(SHOP).unwrap(), vec![imported]);
+    }
+
+    #[test]
+    fn an_imported_ticket_goes_to_the_bottom_of_to_do() {
+        let (_projects, tasks) = stores();
+        let first = tasks.create(SHOP, "First", "").unwrap();
+
+        let imported = tasks.import(SHOP, &ticket(12, "")).unwrap();
+
+        assert!(first.position < imported.position);
+    }
+
+    #[test]
+    fn a_ticket_with_an_empty_body_gives_a_task_without_objective() {
+        let (_projects, tasks) = stores();
+
+        let imported = tasks.import(SHOP, &ticket(12, "")).unwrap();
+
+        assert_eq!(imported.objective, "");
+    }
+
+    #[test]
+    fn importing_a_ticket_again_gives_its_task_back() {
+        let (_projects, tasks) = stores();
+        let first = tasks.import(SHOP, &ticket(12, "")).unwrap();
+        tasks
+            .move_to(first.id, Stage::InReview, None, None)
+            .unwrap();
+
+        let again = tasks.import(SHOP, &ticket(12, "Edited since")).unwrap();
+
+        assert_eq!(again.id, first.id);
+        assert_eq!(again.stage, Stage::InReview);
+        assert_eq!(again.objective, "");
+        assert_eq!(tasks.list(SHOP).unwrap(), vec![again]);
+    }
+
+    #[test]
+    fn importing_an_archived_ticket_again_gives_the_archived_task() {
+        let (_projects, tasks) = stores();
+        let first = tasks.import(SHOP, &ticket(12, "")).unwrap();
+        tasks.archive(first.id).unwrap();
+
+        let again = tasks.import(SHOP, &ticket(12, "")).unwrap();
+
+        assert_eq!(again.id, first.id);
+        assert!(again.archived);
+        assert!(tasks.list(SHOP).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_same_ticket_number_in_two_projects_gives_two_tasks() {
+        let (projects, tasks) = stores();
+        projects.add("/code/blog").unwrap();
+        let shop = tasks.import(SHOP, &ticket(12, "")).unwrap();
+
+        let blog = tasks.import("/code/blog", &ticket(12, "")).unwrap();
+
+        assert_ne!(shop.id, blog.id);
+    }
+
+    #[test]
+    fn a_ticket_of_an_unknown_project_is_refused() {
+        let (_projects, tasks) = stores();
+
+        let refused = tasks
+            .import("/code/unknown", &ticket(12, ""))
+            .err()
+            .unwrap();
+
+        assert!(matches!(refused, TaskError::UnknownProject(path) if path == "/code/unknown"));
     }
 
     #[test]

@@ -1,10 +1,12 @@
 use std::fmt;
 
+use crate::forges::Ticket;
 use crate::storage::StorageError;
 use crate::tasks::{Stage, Task, TaskId};
 
 pub trait TaskRepository {
     fn create(&self, project: &str, title: &str, objective: &str) -> Result<Task, TaskError>;
+    fn import(&self, project: &str, ticket: &Ticket) -> Result<Task, TaskError>;
     fn list(&self, project: &str) -> Result<Vec<Task>, TaskError>;
     fn list_archived(&self, project: &str) -> Result<Vec<Task>, TaskError>;
     fn update(&self, task: TaskId, title: &str, objective: &str) -> Result<(), TaskError>;

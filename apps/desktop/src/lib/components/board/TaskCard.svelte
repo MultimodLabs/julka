@@ -4,25 +4,38 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import type { Board } from '#lib/board/board.svelte.js';
+  import TicketChip from './TicketChip.svelte';
   import { STAGES } from '#lib/board/stages.js';
+  import { reveal } from '#lib/board/reveal.js';
   import type { Task } from '#lib/bindings.js';
 
   let {
     task,
     board,
+    onOpen,
     onEdit
   }: {
     task: Task;
     board: Board;
+    onOpen: (url: string) => void;
     onEdit: () => void;
   } = $props();
+
+  const spotlit = $derived(board.spotlight === task.id);
 </script>
 
-<Card.Root size="sm" class="gap-1 py-3">
+<Card.Root
+  size="sm"
+  class={['gap-1 py-3', spotlit && 'ring-2 ring-primary']}
+  {@attach reveal(spotlit)}
+>
   <Card.Header class="px-3">
     <Card.Title class="text-sm">{task.title}</Card.Title>
     {#if task.objective}
       <Card.Description class="line-clamp-2 text-xs">{task.objective}</Card.Description>
+    {/if}
+    {#if task.ticket}
+      <TicketChip ticket={task.ticket} {onOpen} />
     {/if}
     <Card.Action>
       <DropdownMenu.Root>

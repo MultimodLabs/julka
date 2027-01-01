@@ -16,6 +16,7 @@
     lists,
     groups,
     onOpen,
+    onMakeTask,
     onStart
   }: {
     open: boolean;
@@ -24,6 +25,7 @@
     lists: ProjectLists;
     groups: SessionGroup[];
     onOpen: (url: string) => void;
+    onMakeTask: (ticket: Ticket) => void;
     onStart: (ticket: Ticket) => void;
   } = $props();
 
@@ -34,7 +36,7 @@
   <Dialog.Content class="flex h-[80vh] flex-col sm:max-w-3xl">
     <Dialog.Header>
       <Dialog.Title>From an issue</Dialog.Title>
-      <Dialog.Description>Pick a ticket to start an agent on it.</Dialog.Description>
+      <Dialog.Description>Make a task of a ticket, or start an agent on it.</Dialog.Description>
     </Dialog.Header>
     <Tabs.Root
       value="tickets"
@@ -52,6 +54,10 @@
           listing={unstarted(lists.ticketsOf(project), groups)}
           {onOpen}
           onRefresh={() => void lists.show(project, 'tickets')}
+          onMakeTask={(ticket: Ticket) => {
+            open = false;
+            onMakeTask(ticket);
+          }}
           onStart={(ticket: Ticket) => {
             open = false;
             onStart(ticket);

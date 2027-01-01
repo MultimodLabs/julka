@@ -5,6 +5,7 @@ import { ProjectLists } from './project-lists.svelte.js';
 const ticket = (number: number) => ({
   number,
   title: `Ticket ${number}`,
+  body: '',
   author: 'eberhault',
   openedAt: '2026-12-03T16:15:58Z',
   url: `https://github.com/Sylius/Sylius/issues/${number}`

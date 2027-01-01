@@ -1,4 +1,4 @@
-import type { Stage, Task, TaskId } from '#lib/bindings.js';
+import type { Stage, Task, TaskId, Ticket } from '#lib/bindings.js';
 import type { TaskStore } from '#lib/backend/backend.js';
 
 export type Columns = Record<Stage, Task[]>;
@@ -8,6 +8,8 @@ export class Board {
   archived = $state<Task[]>([]);
   failure = $state<string | null>(null);
   loaded = $state(false);
+  showingArchive = $state(false);
+  spotlight = $state<TaskId | null>(null);
   readonly columns: Columns = $derived(inColumns(this.tasks));
   readonly empty: boolean = $derived(this.loaded && this.tasks.length === 0);
   private readings = 0;
@@ -25,6 +27,13 @@ export class Board {
     return this.withTitle(title, () =>
       this.store.create(this.project, title.trim(), objective.trim())
     );
+  }
+
+  async importTicket(ticket: Ticket): Promise<boolean> {
+    const imported = this.store.importTicket(this.project, ticket);
+    const done = await this.attempt(() => imported);
+    if (done) this.pointAt(await imported);
+    return done;
   }
 
   edit(task: TaskId, title: string, objective: string): Promise<boolean> {
@@ -70,6 +79,11 @@ export class Board {
     await this.attempt(() => this.store.unarchive(task));
   }
 
+  private pointAt(task: Task): void {
+    this.showingArchive = task.archived;
+    this.spotlight = task.id;
+  }
+
   private placeOf(task: TaskId): { stage: Stage; index: number } {
     const stage = this.tasks.find((shown) => shown.id === task)?.stage ?? 'todo';
     return { stage, index: this.columns[stage].findIndex((shown) => shown.id === task) };
@@ -80,6 +94,7 @@ export class Board {
   }
 
   private async attempt(write: () => Promise<unknown>): Promise<boolean> {
+    this.spotlight = null;
     try {
       await write();
       const reading = ++this.readings;

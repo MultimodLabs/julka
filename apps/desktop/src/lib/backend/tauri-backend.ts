@@ -57,6 +57,9 @@ export const tauriTasks: TaskStore = {
   create(project, title, objective) {
     return asError(commands.createTask(project, title, objective));
   },
+  importTicket(project, ticket) {
+    return asError(commands.importTicket(project, ticket));
+  },
   async update(task, title, objective) {
     await asError(commands.updateTask(task, title, objective));
   },

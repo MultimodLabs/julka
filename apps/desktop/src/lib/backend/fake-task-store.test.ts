@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import type { Ticket } from '#lib/bindings.js';
 import { FakeTaskStore } from './fake-task-store.js';
 
 const SHOP = '/code/shop';
+
+function ticket(number: number, body = ''): Ticket {
+  return {
+    number,
+    title: `Issue ${number}`,
+    body,
+    author: 'GSadee',
+    openedAt: '2026-12-10T08:00:00Z',
+    url: `https://github.com/Sylius/Sylius/issues/${number}`
+  };
+}
 
 function titles(tasks: { title: string }[]): string[] {
   return tasks.map((task) => task.title);
@@ -162,5 +174,55 @@ describe('fake task store', () => {
 
     await expect(store.list(SHOP)).rejects.toThrow("Julka's data is unavailable");
     await expect(store.create(SHOP, 'Fix', '')).rejects.toThrow("Julka's data is unavailable");
+  });
+
+  it('makes a to do task from a ticket', async () => {
+    const store = new FakeTaskStore([SHOP]);
+
+    const imported = await store.importTicket(SHOP, ticket(12, 'Totals are wrong'));
+
+    expect(imported).toMatchObject({
+      title: 'Issue 12',
+      objective: 'Totals are wrong',
+      stage: 'todo',
+      ticket: { number: 12, url: 'https://github.com/Sylius/Sylius/issues/12' }
+    });
+    expect(await store.list(SHOP)).toEqual([imported]);
+  });
+
+  it('gives back the task of a ticket imported before', async () => {
+    const store = new FakeTaskStore([SHOP]);
+    const first = await store.importTicket(SHOP, ticket(12));
+    await store.archive(first.id);
+
+    const again = await store.importTicket(SHOP, ticket(12, 'Edited since'));
+
+    expect(again).toEqual({ ...first, archived: true });
+    expect(await store.listArchived(SHOP)).toEqual([again]);
+  });
+
+  it('makes one task per project for the same ticket number', async () => {
+    const store = new FakeTaskStore([SHOP, '/code/blog']);
+    const shop = await store.importTicket(SHOP, ticket(12));
+
+    const blog = await store.importTicket('/code/blog', ticket(12));
+
+    expect(blog.id).not.toBe(shop.id);
+  });
+
+  it('refuses a ticket of an unknown project', async () => {
+    const store = new FakeTaskStore([SHOP]);
+
+    await expect(store.importTicket('/code/unknown', ticket(12))).rejects.toThrow(
+      '/code/unknown is not a Julka project'
+    );
+  });
+
+  it('makes a task without ticket when created by hand', async () => {
+    const store = new FakeTaskStore([SHOP]);
+
+    const created = await store.create(SHOP, 'Fix', '');
+
+    expect(created.ticket).toBeNull();
   });
 });

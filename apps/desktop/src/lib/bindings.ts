@@ -16,6 +16,7 @@ export const commands = {
 	listTasks: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<Task[]>("list_tasks", { project }, options),
 	listArchivedTasks: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<Task[]>("list_archived_tasks", { project }, options),
 	createTask: (project: string, title: string, objective: string, options?: InvokeOptions) => __TAURI_INVOKE<Task>("create_task", { project, title, objective }, options),
+	importTicket: (project: string, ticket: Ticket, options?: InvokeOptions) => __TAURI_INVOKE<Task>("import_ticket", { project, ticket }, options),
 	updateTask: (task: TaskId, title: string, objective: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("update_task", { task, title, objective }, options),
 	moveTask: (task: TaskId, stage: Stage, above: TaskId | null, below: TaskId | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("move_task", { task, stage, above, below }, options),
 	archiveTask: (task: TaskId, options?: InvokeOptions) => __TAURI_INVOKE<null>("archive_task", { task }, options),
@@ -138,6 +139,7 @@ export type Task = {
 	objective: string,
 	stage: Stage,
 	archived: boolean,
+	ticket: TicketLink | null,
 };
 
 export type TaskId = number;
@@ -145,6 +147,7 @@ export type TaskId = number;
 export type Ticket = {
 	number: number,
 	title: string,
+	body: string,
 	author: string,
 	openedAt: string,
 	url: string,
@@ -153,6 +156,11 @@ export type Ticket = {
 export type TicketLabel = {
 	number: number,
 	title: string | null,
+};
+
+export type TicketLink = {
+	number: number,
+	url: string,
 };
 
 export type TicketPlan = {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import BoardView from '#lib/components/board/BoardView.svelte';
+  import { Board } from '#lib/board/board.svelte.js';
   import NewTaskDialog from '#lib/components/forges/NewTaskDialog.svelte';
   import { visit } from '#lib/forges/visit.js';
   import * as Alert from '#lib/components/ui/alert/index.js';
@@ -16,6 +17,7 @@
     useFolders,
     useForges,
     useLists,
+    useTasks,
     useTicketLaunch,
     useWorkspace
   } from '#lib/context.js';
@@ -34,6 +36,9 @@
   const lists = useLists();
   const browser = useBrowser();
   const ticketLaunch = useTicketLaunch();
+  const tasks = useTasks();
+  const shownPath = $derived(workspace.current?.path ?? null);
+  const board = $derived(shownPath === null ? null : new Board(tasks, shownPath));
 
   let failure = $state<string | null>(null);
   let query = $state('');
@@ -243,8 +248,8 @@
         {#key workspace.currentSession?.id ?? project.path}
           {#if workspace.currentSession || workspace.startingInView}
             {@render projectView()}
-          {:else}
-            <BoardView {project}>
+          {:else if board}
+            <BoardView {project} {board} onOpen={openInBrowser}>
               {#snippet actions()}
                 <Button
                   variant="outline"
@@ -271,6 +276,7 @@
                 {lists}
                 groups={workspace.groupsOf(project.path)}
                 onOpen={openInBrowser}
+                onMakeTask={(ticket: Ticket) => void board.importTicket(ticket)}
                 onStart={(ticket: Ticket) => startTicket(project.path, ticket)}
               />
             {/if}

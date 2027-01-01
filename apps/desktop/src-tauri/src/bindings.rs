@@ -20,6 +20,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             commands::list_tasks,
             commands::list_archived_tasks,
             commands::create_task,
+            commands::import_ticket,
             commands::update_task,
             commands::move_task,
             commands::archive_task,

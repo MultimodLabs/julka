@@ -44,6 +44,7 @@ export interface TaskStore {
   list(project: string): Promise<Task[]>;
   listArchived(project: string): Promise<Task[]>;
   create(project: string, title: string, objective: string): Promise<Task>;
+  importTicket(project: string, ticket: Ticket): Promise<Task>;
   update(task: TaskId, title: string, objective: string): Promise<void>;
   move(task: TaskId, stage: Stage, above: TaskId | null, below: TaskId | null): Promise<void>;
   archive(task: TaskId): Promise<void>;
