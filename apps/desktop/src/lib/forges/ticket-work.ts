@@ -1,5 +1,4 @@
 import type { Ticket, TicketLabel } from '#lib/bindings.js';
-import type { SessionStatus } from '#lib/sessions/status.js';
 import type { SessionGroup } from '#lib/workspace/sidebar.js';
 import type { Listing } from './project-lists.svelte.js';
 import { ticketPrompt } from './ticket-launch.svelte.js';
@@ -18,11 +17,6 @@ export function unstarted(tickets: Listing<Ticket>, groups: SessionGroup[]): Lis
   const started = new Set(ticketGroups(groups).map((group) => group.ticket.number));
   const items = tickets.items?.filter((ticket) => !started.has(ticket.number)) ?? null;
   return { ...tickets, items };
-}
-
-export function progressLabel(live: SessionStatus | null): string {
-  if (live === 'waiting' || live === 'failed') return 'Needs you';
-  return live === 'working' || live === 'starting' ? 'Working' : 'Paused';
 }
 
 export function readableTitle(title: string): string {

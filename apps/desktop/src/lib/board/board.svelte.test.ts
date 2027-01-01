@@ -55,10 +55,66 @@ describe('board', () => {
     expect(task(board, 'Second').objective).toBe('Totals are wrong');
   });
 
+  it('says whether a task was created, so the form can be cleared', async () => {
+    const { store, board } = await setup();
+
+    expect(await board.create('Fix', '')).toBe(true);
+    store.failure = "Julka's data is unavailable";
+    expect(await board.create('Other', '')).toBe(false);
+  });
+
+  it('refuses a task without a title and writes nothing', async () => {
+    const { board } = await setup();
+
+    expect(await board.create('   ', 'Totals are wrong')).toBe(false);
+
+    expect(column(board, 'todo')).toEqual([]);
+  });
+
+  it('trims the title and objective of a new task', async () => {
+    const { board } = await setup();
+
+    await board.create('  Fix the cart ', ' Totals are wrong  ');
+
+    expect(task(board, 'Fix the cart').objective).toBe('Totals are wrong');
+  });
+
+  it('refuses to clear the title of a task', async () => {
+    const { board } = await setup('Fix');
+
+    expect(await board.edit(task(board, 'Fix').id, ' ', 'Totals')).toBe(false);
+
+    expect(task(board, 'Fix').objective).toBe('');
+  });
+
+  it('is empty once loaded with no task to show, archived ones aside', async () => {
+    const store = new FakeTaskStore([SHOP]);
+    const board = new Board(store, SHOP);
+    expect(board.empty).toBe(false);
+
+    await board.load();
+    expect(board.empty).toBe(true);
+
+    await board.create('Fix', '');
+    expect(board.empty).toBe(false);
+
+    await board.archive(task(board, 'Fix').id);
+    expect(board.empty).toBe(true);
+  });
+
+  it('is loaded only once its tasks were read', async () => {
+    const store = new FakeTaskStore([SHOP]);
+    const board = new Board(store, SHOP);
+
+    expect(board.loaded).toBe(false);
+    await board.load();
+    expect(board.loaded).toBe(true);
+  });
+
   it('shows the new title and objective of an edited task', async () => {
     const { board } = await setup('Fix');
 
-    await board.edit(task(board, 'Fix').id, 'Fix the cart', 'Totals are wrong');
+    expect(await board.edit(task(board, 'Fix').id, 'Fix the cart', 'Totals are wrong')).toBe(true);
 
     expect(task(board, 'Fix the cart').objective).toBe('Totals are wrong');
   });
@@ -87,6 +143,34 @@ describe('board', () => {
     await board.move(task(board, 'Third').id, 'todo', 1);
 
     expect(column(board, 'todo')).toEqual(['First', 'Third', 'Second']);
+  });
+
+  it('sends a task to the bottom of another column', async () => {
+    const { board } = await setup('First', 'Second');
+    await board.sendTo(task(board, 'First').id, 'done');
+
+    await board.sendTo(task(board, 'Second').id, 'done');
+
+    expect(column(board, 'done')).toEqual(['First', 'Second']);
+  });
+
+  it('moves a task up and down its column', async () => {
+    const { board } = await setup('First', 'Second', 'Third');
+
+    await board.moveUp(task(board, 'Third').id);
+    expect(column(board, 'todo')).toEqual(['First', 'Third', 'Second']);
+
+    await board.moveDown(task(board, 'First').id);
+    expect(column(board, 'todo')).toEqual(['Third', 'First', 'Second']);
+  });
+
+  it('tells whether a task can move up or down', async () => {
+    const { board } = await setup('First', 'Second');
+
+    expect(board.canMoveUp(task(board, 'First').id)).toBe(false);
+    expect(board.canMoveDown(task(board, 'First').id)).toBe(true);
+    expect(board.canMoveUp(task(board, 'Second').id)).toBe(true);
+    expect(board.canMoveDown(task(board, 'Second').id)).toBe(false);
   });
 
   it('shows an archived task only in the archive, and back in its column once unarchived', async () => {

@@ -7,7 +7,9 @@ export class Board {
   private tasks = $state<Task[]>([]);
   archived = $state<Task[]>([]);
   failure = $state<string | null>(null);
+  loaded = $state(false);
   readonly columns: Columns = $derived(inColumns(this.tasks));
+  readonly empty: boolean = $derived(this.loaded && this.tasks.length === 0);
   private readings = 0;
 
   constructor(
@@ -15,34 +17,69 @@ export class Board {
     readonly project: string
   ) {}
 
-  load(): Promise<void> {
-    return this.attempt(() => Promise.resolve());
+  async load(): Promise<void> {
+    await this.attempt(() => Promise.resolve());
   }
 
-  create(title: string, objective: string): Promise<void> {
-    return this.attempt(() => this.store.create(this.project, title, objective));
+  create(title: string, objective: string): Promise<boolean> {
+    return this.withTitle(title, () =>
+      this.store.create(this.project, title.trim(), objective.trim())
+    );
   }
 
-  edit(task: TaskId, title: string, objective: string): Promise<void> {
-    return this.attempt(() => this.store.update(task, title, objective));
+  edit(task: TaskId, title: string, objective: string): Promise<boolean> {
+    return this.withTitle(title, () => this.store.update(task, title.trim(), objective.trim()));
   }
 
-  move(task: TaskId, stage: Stage, index: number): Promise<void> {
+  async move(task: TaskId, stage: Stage, index: number): Promise<void> {
     const others = this.columns[stage].filter((other) => other.id !== task);
     const above = others[index - 1]?.id ?? null;
     const below = others[index]?.id ?? null;
-    return this.attempt(() => this.store.move(task, stage, above, below));
+    await this.attempt(() => this.store.move(task, stage, above, below));
   }
 
-  archive(task: TaskId): Promise<void> {
-    return this.attempt(() => this.store.archive(task));
+  sendTo(task: TaskId, stage: Stage): Promise<void> {
+    const others = this.columns[stage].filter((other) => other.id !== task);
+    return this.move(task, stage, others.length);
   }
 
-  unarchive(task: TaskId): Promise<void> {
-    return this.attempt(() => this.store.unarchive(task));
+  canMoveUp(task: TaskId): boolean {
+    return this.placeOf(task).index > 0;
   }
 
-  private async attempt(write: () => Promise<unknown>): Promise<void> {
+  canMoveDown(task: TaskId): boolean {
+    const { stage, index } = this.placeOf(task);
+    return index < this.columns[stage].length - 1;
+  }
+
+  moveUp(task: TaskId): Promise<void> {
+    const { stage, index } = this.placeOf(task);
+    return this.move(task, stage, index - 1);
+  }
+
+  moveDown(task: TaskId): Promise<void> {
+    const { stage, index } = this.placeOf(task);
+    return this.move(task, stage, index + 1);
+  }
+
+  async archive(task: TaskId): Promise<void> {
+    await this.attempt(() => this.store.archive(task));
+  }
+
+  async unarchive(task: TaskId): Promise<void> {
+    await this.attempt(() => this.store.unarchive(task));
+  }
+
+  private placeOf(task: TaskId): { stage: Stage; index: number } {
+    const stage = this.tasks.find((shown) => shown.id === task)?.stage ?? 'todo';
+    return { stage, index: this.columns[stage].findIndex((shown) => shown.id === task) };
+  }
+
+  private withTitle(title: string, write: () => Promise<unknown>): Promise<boolean> {
+    return title.trim() === '' ? Promise.resolve(false) : this.attempt(write);
+  }
+
+  private async attempt(write: () => Promise<unknown>): Promise<boolean> {
     try {
       await write();
       const reading = ++this.readings;
@@ -50,12 +87,16 @@ export class Board {
         this.store.list(this.project),
         this.store.listArchived(this.project)
       ]);
-      if (reading !== this.readings) return;
-      this.tasks = tasks;
-      this.archived = archived;
-      this.failure = null;
+      if (reading === this.readings) {
+        this.tasks = tasks;
+        this.archived = archived;
+        this.failure = null;
+        this.loaded = true;
+      }
+      return true;
     } catch (error) {
       this.failure = error instanceof Error ? error.message : String(error);
+      return false;
     }
   }
 }

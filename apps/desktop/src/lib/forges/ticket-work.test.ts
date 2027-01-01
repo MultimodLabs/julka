@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Ticket, TicketLabel } from '#lib/bindings.js';
 import type { SessionGroup } from '#lib/workspace/sidebar.js';
-import {
-  progressLabel,
-  readableTitle,
-  shownTitle,
-  ticketGroups,
-  unstarted
-} from './ticket-work.js';
+import { readableTitle, shownTitle, ticketGroups, unstarted } from './ticket-work.js';
 
 const listed = (number: number): Ticket => ({
   number,
@@ -46,15 +40,6 @@ describe('ticket work', () => {
     const listing = { items: null, failure: null, loading: true };
 
     expect(unstarted(listing, [])).toEqual(listing);
-  });
-
-  it('says what a started ticket waits on', () => {
-    expect([
-      progressLabel('waiting'),
-      progressLabel('failed'),
-      progressLabel('working'),
-      progressLabel(null)
-    ]).toEqual(['Needs you', 'Needs you', 'Working', 'Paused']);
   });
 
   it('moves the bracketed tags of a title to its end', () => {

@@ -182,7 +182,7 @@ Each work item lists what to build, how to know it is done, and the tests that m
   - `lib/board/`: a `Board` model for the current project: columns, create, edit, move, archive, and the sort rule placeholder (creation order for now). No component logic.
   - Tests: Vitest with the fake store, including a failed write that leaves the board unchanged and reports the error.
 
-- [ ] **T1.5 `feat(desktop): show the board`** (needs T1.4)
+- [x] **T1.5 `feat(desktop): show the board`** (needs T1.4)
   - Selecting a project shows its board: four columns of shadcn cards, a "new task" input that takes one line (title) and an optional objective, a card menu to move and archive, an archive view.
   - Keep the existing session list reachable for now; it is retired in T2.5.
   - Done when: checked in the real app, a task survives a restart, and an empty project shows an empty state that invites the first task.

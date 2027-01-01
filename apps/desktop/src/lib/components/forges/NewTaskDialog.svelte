@@ -33,7 +33,7 @@
 <Dialog.Root bind:open>
   <Dialog.Content class="flex h-[80vh] flex-col sm:max-w-3xl">
     <Dialog.Header>
-      <Dialog.Title>New task</Dialog.Title>
+      <Dialog.Title>From an issue</Dialog.Title>
       <Dialog.Description>Pick a ticket to start an agent on it.</Dialog.Description>
     </Dialog.Header>
     <Tabs.Root
