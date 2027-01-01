@@ -200,7 +200,7 @@ Each work item lists what to build, how to know it is done, and the tests that m
   - Add the `conversations` table and repository. The core, not the UI, records the agent's conversation id when the session starts, so a reload between event and write loses nothing.
   - Tests: with the fake ACP agent: starting for a task records one `build` conversation; a reload sees the task on the running session.
 
-- [ ] **T2.2 `feat(core): start a task`** (needs T2.1)
+- [x] **T2.2 `feat(core): start a task`** (needs T2.1)
   - One use case, callable from a thin command: check the concurrency limit (D11), compose the first prompt from the task's title and objective, start the agent in the project folder, move the task to `In progress` (D5).
   - Prompt composition lives in a small `prompts` module with one template per conversation kind, so T3.4, T5.4 and T7.2 only add templates.
   - Starting a task that already has a `build` conversation resumes it instead.

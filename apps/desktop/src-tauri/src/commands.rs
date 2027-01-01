@@ -1,5 +1,6 @@
 use julka_core::acp::{Supervisor, WarmLauncher};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use julka_core::agent::{
     AgentLaunch, ConversationLog, Owner, PastSession, RecordError, RunningSession, SessionId,
@@ -15,6 +16,7 @@ use julka_core::projects::{
     TicketPlan, Worktree, WorktreeManager, WorktreeWork, plan_ticket_worktree,
 };
 use julka_core::providers::AgentProfile;
+use julka_core::runs::TaskRunner;
 use julka_core::tasks::{SqliteConversations, Stage, Task, TaskId, TaskRepository};
 use tauri::{Manager, State};
 
@@ -52,6 +54,10 @@ impl AppConversations {
     pub fn new(opened: Result<SqliteConversations, String>) -> Self {
         Self(opened)
     }
+
+    fn repository(&self) -> Result<&SqliteConversations, String> {
+        self.0.as_ref().map_err(Clone::clone)
+    }
 }
 
 impl ConversationLog for AppConversations {
@@ -61,10 +67,11 @@ impl ConversationLog for AppConversations {
         agent_conversation_id: &str,
         working_dir: &Path,
     ) -> Result<(), RecordError> {
-        self.0
-            .as_ref()
-            .map_err(|reason| RecordError::from(reason.clone()))?
-            .record(owner, agent_conversation_id, working_dir)
+        self.repository().map_err(RecordError::from)?.record(
+            owner,
+            agent_conversation_id,
+            working_dir,
+        )
     }
 }
 
@@ -103,6 +110,28 @@ pub async fn start_session(
             &claude.command(&launch),
             claude.session_setup(&launch),
         )
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn start_task(
+    supervisor: State<'_, AppSupervisor>,
+    claude: State<'_, AppClaude>,
+    tasks: State<'_, AppTasks>,
+    conversations: State<'_, Arc<AppConversations>>,
+    session: SessionId,
+    task: TaskId,
+) -> Result<(), String> {
+    let runner = TaskRunner {
+        tasks: tasks.repository()?,
+        conversations: conversations.repository()?,
+        supervisor: &supervisor,
+        agent: &claude.current(),
+    };
+    runner
+        .start(session, task)
         .await
         .map_err(|error| error.to_string())
 }

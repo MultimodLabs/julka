@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use tempfile::TempDir;
+use tokio::time::{Duration, timeout};
 
 pub(crate) fn git(dir: &Path, args: &[&str]) {
     let output = git_output(dir, args);
@@ -35,4 +36,14 @@ pub(crate) fn temp_file() -> (TempDir, PathBuf) {
     let folder = TempDir::new().unwrap();
     let file = folder.path().join("julka.db");
     (folder, file)
+}
+
+pub(crate) async fn wait_until(mut condition: impl FnMut() -> bool) {
+    timeout(Duration::from_secs(5), async {
+        while !condition() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("condition never became true");
 }

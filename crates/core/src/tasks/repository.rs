@@ -1,4 +1,5 @@
 use std::fmt;
+use std::path::PathBuf;
 
 use crate::forges::Ticket;
 use crate::storage::StorageError;
@@ -7,6 +8,7 @@ use crate::tasks::{Stage, Task, TaskId};
 pub trait TaskRepository {
     fn create(&self, project: &str, title: &str, objective: &str) -> Result<Task, TaskError>;
     fn import(&self, project: &str, ticket: &Ticket) -> Result<Task, TaskError>;
+    fn find(&self, task: TaskId) -> Result<ProjectTask, TaskError>;
     fn list(&self, project: &str) -> Result<Vec<Task>, TaskError>;
     fn list_archived(&self, project: &str) -> Result<Vec<Task>, TaskError>;
     fn update(&self, task: TaskId, title: &str, objective: &str) -> Result<(), TaskError>;
@@ -17,8 +19,15 @@ pub trait TaskRepository {
         above: Option<TaskId>,
         below: Option<TaskId>,
     ) -> Result<(), TaskError>;
+    fn send_to(&self, task: TaskId, stage: Stage) -> Result<(), TaskError>;
     fn archive(&self, task: TaskId) -> Result<(), TaskError>;
     fn unarchive(&self, task: TaskId) -> Result<(), TaskError>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectTask {
+    pub project: PathBuf,
+    pub task: Task,
 }
 
 #[derive(Debug)]
