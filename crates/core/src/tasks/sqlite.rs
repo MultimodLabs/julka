@@ -168,7 +168,7 @@ impl Column {
     }
 }
 
-fn home_of(connection: &Connection, task: TaskId) -> Result<(i64, Stage), TaskError> {
+pub(super) fn home_of(connection: &Connection, task: TaskId) -> Result<(i64, Stage), TaskError> {
     found(
         connection.query_row(
             "SELECT project_id, stage FROM tasks WHERE id = ?1",

@@ -1,7 +1,10 @@
 use julka_core::acp::{Supervisor, WarmLauncher};
 use std::path::{Path, PathBuf};
 
-use julka_core::agent::{AgentLaunch, PastSession, RunningSession, SessionId, SessionOrder};
+use julka_core::agent::{
+    AgentLaunch, ConversationLog, Owner, PastSession, RecordError, RunningSession, SessionId,
+    SessionOrder,
+};
 use julka_core::forge_tokens::TokenCommand;
 use julka_core::forges::{
     ForgeAddress, GitHubConnector, GitOrigin, ProjectForge, PullRequest, Ticket,
@@ -12,7 +15,7 @@ use julka_core::projects::{
     TicketPlan, Worktree, WorktreeManager, WorktreeWork, plan_ticket_worktree,
 };
 use julka_core::providers::AgentProfile;
-use julka_core::tasks::{Stage, Task, TaskId, TaskRepository};
+use julka_core::tasks::{SqliteConversations, Stage, Task, TaskId, TaskRepository};
 use tauri::{Manager, State};
 
 use crate::adapter::AppClaude;
@@ -43,6 +46,28 @@ impl AppTasks {
     }
 }
 
+pub struct AppConversations(Result<SqliteConversations, String>);
+
+impl AppConversations {
+    pub fn new(opened: Result<SqliteConversations, String>) -> Self {
+        Self(opened)
+    }
+}
+
+impl ConversationLog for AppConversations {
+    fn record(
+        &self,
+        owner: Owner,
+        agent_conversation_id: &str,
+        working_dir: &Path,
+    ) -> Result<(), RecordError> {
+        self.0
+            .as_ref()
+            .map_err(|reason| RecordError::from(reason.clone()))?
+            .record(owner, agent_conversation_id, working_dir)
+    }
+}
+
 pub struct AppProjects(Result<Repository, String>);
 
 impl AppProjects {
@@ -68,6 +93,7 @@ pub async fn start_session(
     let launch = AgentLaunch {
         project: project.into(),
         resume_session: resume,
+        owner: None,
         ..AgentLaunch::in_dir(working_dir)
     };
     let claude = claude.current();

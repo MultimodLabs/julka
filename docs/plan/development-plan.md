@@ -195,7 +195,7 @@ Each work item lists what to build, how to know it is done, and the tests that m
 
 ### Phase 2: run a task
 
-- [ ] **T2.1 `feat(core): tie a run to its task`** (needs T1.2)
+- [x] **T2.1 `feat(core): tie a run to its task`** (needs T1.2)
   - Add the task to `Place` and `RunningSession` so the UI can rebuild cards from `Supervisor::running()` after a reload (gap analysis F3).
   - Add the `conversations` table and repository. The core, not the UI, records the agent's conversation id when the session starts, so a reload between event and write loses nothing.
   - Tests: with the fake ACP agent: starting for a task records one `build` conversation; a reload sees the task on the running session.

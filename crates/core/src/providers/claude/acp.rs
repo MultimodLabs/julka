@@ -64,6 +64,7 @@ impl AgentProfile for ClaudeAcp {
             model: launch.model.clone(),
             meta: without_remote_control(),
             dialect: Arc::new(ClaudeDialect),
+            owner: launch.owner,
         }
     }
 }
@@ -79,6 +80,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::agent::{ConversationKind, Owner, TaskId};
 
     fn launch() -> AgentLaunch {
         AgentLaunch::in_dir("/repo")
@@ -170,5 +172,21 @@ mod tests {
                 .read_usage(rate_limit.as_object().unwrap())
                 .is_some()
         );
+    }
+
+    #[test]
+    fn claude_keeps_the_task_it_works_for() {
+        let owner = Owner {
+            task: TaskId(7),
+            kind: ConversationKind::Build,
+        };
+        let launch = AgentLaunch {
+            owner: Some(owner),
+            ..launch()
+        };
+
+        let setup = ClaudeAcp::default().session_setup(&launch);
+
+        assert_eq!(setup.owner, Some(owner));
     }
 }

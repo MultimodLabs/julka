@@ -11,10 +11,11 @@ use julka_core::forge_tokens::TokenCommand;
 use julka_core::forges::{GitHubConnector, GitOrigin, ProjectForge};
 use julka_core::process::SystemProcessRunner;
 use std::error::Error;
+use std::sync::Arc;
 
 use julka_core::projects::SqliteProjects;
 use julka_core::storage::Database;
-use julka_core::tasks::SqliteTasks;
+use julka_core::tasks::{SqliteConversations, SqliteTasks};
 use tauri::{App, Manager};
 
 const DATABASE_FILE: &str = "julka.db";
@@ -37,12 +38,16 @@ pub fn run() {
             #[cfg(feature = "mcp-bridge")]
             inspection::allow_bridge(app)?;
             builder.mount_events(app);
-            let (supervisor, updates) =
-                Supervisor::new(WarmLauncher::new(SystemProcessRunner::default()));
+            let database = open_database(app).map_err(|error| error.to_string());
+            let conversations =
+                commands::AppConversations::new(database.clone().map(SqliteConversations::new));
+            let (supervisor, updates) = Supervisor::new(
+                WarmLauncher::new(SystemProcessRunner::default()),
+                Arc::new(conversations),
+            );
             app.manage::<commands::AppSupervisor>(supervisor);
             app.manage(adapter::AppClaude::default());
             adapter::install_adapter(app.handle().clone());
-            let database = open_database(app).map_err(|error| error.to_string());
             app.manage(commands::AppProjects::new(database.clone().map(
                 |database| -> Box<dyn commands::ProjectStore> {
                     Box::new(SqliteProjects::new(database))

@@ -33,6 +33,16 @@ pub(crate) const MIGRATION_STEPS: &[M<'static>] = &[
          ALTER TABLE tasks ADD COLUMN ticket_url TEXT;
          CREATE UNIQUE INDEX one_task_per_ticket ON tasks (project_id, ticket_number);",
     ),
+    M::up(
+        "CREATE TABLE conversations (
+            id INTEGER PRIMARY KEY,
+            task_id INTEGER NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+            kind TEXT NOT NULL,
+            agent_conversation_id TEXT NOT NULL,
+            working_dir TEXT NOT NULL,
+            UNIQUE (task_id, agent_conversation_id)
+        );",
+    ),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_STEPS);
 

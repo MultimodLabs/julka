@@ -7,8 +7,8 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{Notify, watch};
 
 use crate::agent::{
-    AgentEvent, RunningSession, SessionChange, SessionId, SessionOrder, SessionUpdate, StartError,
-    UnknownSession,
+    AgentEvent, Owner, RunningSession, SessionChange, SessionId, SessionOrder, SessionUpdate,
+    StartError, UnknownSession,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +16,7 @@ pub(crate) struct Place {
     pub(crate) project: PathBuf,
     pub(crate) working_dir: PathBuf,
     pub(crate) resumed: Option<String>,
+    pub(crate) owner: Option<Owner>,
 }
 
 struct Slot {
@@ -134,6 +135,7 @@ impl SessionRegistry {
                 project: slot.place.project.clone(),
                 working_dir: slot.place.working_dir.clone(),
                 resumed: slot.place.resumed.clone(),
+                owner: slot.place.owner,
                 changes: slot.changes.clone(),
                 seq: slot.seq,
             })
