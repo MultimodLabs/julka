@@ -208,7 +208,7 @@ async fn read_lossy_line(reader: &mut (impl AsyncBufRead + Unpin)) -> io::Result
 
 #[cfg(unix)]
 fn already_gone(error: io::Error) -> io::Result<()> {
-    (error.raw_os_error() == Some(libc::ESRCH))
+    matches!(error.raw_os_error(), Some(libc::ESRCH | libc::EPERM))
         .then_some(())
         .ok_or(error)
 }
@@ -568,6 +568,20 @@ mod tests {
         tree.stop().await.unwrap();
 
         assert!(tree.stop().await.is_ok());
+    }
+
+    #[test]
+    fn a_group_left_with_dead_processes_only_counts_as_gone() {
+        let only_zombies = io::Error::from_raw_os_error(libc::EPERM);
+
+        assert!(already_gone(only_zombies).is_ok());
+    }
+
+    #[test]
+    fn a_group_that_cannot_be_signalled_for_another_reason_is_an_error() {
+        let refused = io::Error::from_raw_os_error(libc::EINVAL);
+
+        assert!(already_gone(refused).is_err());
     }
 
     #[test]
